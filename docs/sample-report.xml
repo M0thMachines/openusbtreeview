@@ -1,0 +1,127 @@
+<usbtreeview tool="usbtreeview-linux" version="1.0.0" host="jdc-dynamo-1" kernel="7.0.0-42-generic" date="2026-11-13T22:57:42" access="full (root)">
+  <node kind="host" label="PCI [8086:2937] 82801I (ICH9 Family) USB UHCI Controller #4 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1a.0" usb_id="8086:2937" product="82801I (ICH9 Family) USB UHCI Controller #4" driver="uhci_hcd">
+    <node kind="roothub" label="[02.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb2" usb_id="1d6b:0001" busnum="2" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1a.0" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1a.0" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:2938] 82801I (ICH9 Family) USB UHCI Controller #5 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1a.1" usb_id="8086:2938" product="82801I (ICH9 Family) USB UHCI Controller #5" driver="uhci_hcd">
+    <node kind="roothub" label="[04.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb4" usb_id="1d6b:0001" busnum="4" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1a.1" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1a.1" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:2939] 82801I (ICH9 Family) USB UHCI Controller #6 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1a.2" usb_id="8086:2939" product="82801I (ICH9 Family) USB UHCI Controller #6" driver="uhci_hcd">
+    <node kind="roothub" label="[05.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb5" usb_id="1d6b:0001" busnum="5" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1a.2" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1a.2" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:293c] 82801I (ICH9 Family) USB2 EHCI Controller #2 (ehci-pci)" sysfs="/sys/bus/pci/devices/0000:00:1a.7" usb_id="8086:293c" product="82801I (ICH9 Family) USB2 EHCI Controller #2" driver="ehci-pci">
+    <node kind="roothub" label="[01.001] High-Speed USB root hub [1d6b:0002]" sysfs="/sys/bus/usb/devices/usb1" usb_id="1d6b:0002" busnum="1" devnum="1" speed="480" product="EHCI Host Controller" manufacturer="Linux 7.0.0-42-generic ehci_hcd" serial="0000:00:1a.7" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="2.00" class="09.00.00">
+      <device_descriptor bcdUSB="2.00" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0002" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12010002090000406b1d0200000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="4" interval="12" raw="0705810304000c" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1a.7" />
+        <string index="2" value="EHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic ehci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:2934] 82801I (ICH9 Family) USB UHCI Controller #1 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1d.0" usb_id="8086:2934" product="82801I (ICH9 Family) USB UHCI Controller #1" driver="uhci_hcd">
+    <node kind="roothub" label="[06.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb6" usb_id="1d6b:0001" busnum="6" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1d.0" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1d.0" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:2935] 82801I (ICH9 Family) USB UHCI Controller #2 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1d.1" usb_id="8086:2935" product="82801I (ICH9 Family) USB UHCI Controller #2" driver="uhci_hcd">
+    <node kind="roothub" label="[07.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb7" usb_id="1d6b:0001" busnum="7" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1d.1" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1d.1" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:2936] 82801I (ICH9 Family) USB UHCI Controller #3 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1d.2" usb_id="8086:2936" product="82801I (ICH9 Family) USB UHCI Controller #3" driver="uhci_hcd">
+    <node kind="roothub" label="[08.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb8" usb_id="1d6b:0001" busnum="8" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-42-generic uhci_hcd" serial="0000:00:1d.2" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
+      <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="2" interval="255" raw="070581030200ff" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1d.2" />
+        <string index="2" value="UHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic uhci_hcd" />
+      </strings>
+    </node>
+  </node>
+  <node kind="host" label="PCI [8086:293a] 82801I (ICH9 Family) USB2 EHCI Controller #1 (ehci-pci)" sysfs="/sys/bus/pci/devices/0000:00:1d.7" usb_id="8086:293a" product="82801I (ICH9 Family) USB2 EHCI Controller #1" driver="ehci-pci">
+    <node kind="roothub" label="[03.001] High-Speed USB root hub [1d6b:0002]" sysfs="/sys/bus/usb/devices/usb3" usb_id="1d6b:0002" busnum="3" devnum="1" speed="480" product="EHCI Host Controller" manufacturer="Linux 7.0.0-42-generic ehci_hcd" serial="0000:00:1d.7" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="2.00" class="09.00.00">
+      <device_descriptor bcdUSB="2.00" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0002" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12010002090000406b1d0200000703020101" />
+      <configuration source="device" value="1" length="25" bNumInterfaces="1" maxPower_mA="0" selfPowered="true" remoteWakeup="true" iConfiguration="0" configuration="" raw="09021900010100e000">
+        <interface number="0" alternate="0" numEndpoints="1" class="09" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000109000000" />
+        <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="4" interval="12" raw="0705810304000c" />
+      </configuration>
+      <strings>
+        <string index="1" value="0000:00:1d.7" />
+        <string index="2" value="EHCI Host Controller" />
+        <string index="3" value="Linux 7.0.0-42-generic ehci_hcd" />
+      </strings>
+      <node kind="device" label="[03.002] QEMU USB Tablet [0627:0001]" sysfs="/sys/bus/usb/devices/3-1" usb_id="0627:0001" busnum="3" devnum="2" speed="480" product="QEMU USB Tablet" manufacturer="QEMU" serial="28754-0000:00:1d.7-1" driver="usb" bConfigurationValue="1" devpath="1" authorized="1" bcdUSB="2.00" class="00.00.00">
+        <device_descriptor bcdUSB="2.00" class="00" subclass="00" protocol="00" maxPacket0="64" idVendor="0627" idProduct="0001" bcdDevice="0.00" iManufacturer="1" iProduct="3" iSerialNumber="10" bNumConfigurations="1" raw="120100020000004027060100000001030a01" />
+        <configuration source="kernel-cache" value="1" length="34" bNumInterfaces="1" maxPower_mA="100" selfPowered="false" remoteWakeup="true" iConfiguration="7" configuration="" raw="09022200010107a032">
+          <interface number="0" alternate="0" numEndpoints="1" class="03" subclass="00" protocol="00" iInterface="0" interface="" raw="090400000103000000" />
+          <endpoint address="81" number="1" direction="in" transfer="interrupt" maxPacket="8" interval="4" raw="07058103080004" />
+          <descriptor type="21" raw="092101000001224a00" />
+        </configuration>
+        <strings>
+          <string index="1" value="QEMU" />
+          <string index="3" value="QEMU USB Tablet" />
+          <string index="10" value="28754-0000:00:1d.7-1" />
+        </strings>
+      </node>
+    </node>
+  </node>
+</usbtreeview>
