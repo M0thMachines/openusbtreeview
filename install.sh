@@ -19,30 +19,30 @@ apt-get update -qq
 apt-get install -y --no-install-recommends \
     python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 libusb-1.0-0
 
-install -d /opt/usbtreeview
-install -m 644 "$SRC/usbdata.py" /opt/usbtreeview/
-install -m 644 "$SRC/usbtreeview.py" /opt/usbtreeview/
+install -d /opt/openusbtreeview
+install -m 644 "$SRC/usbdata.py" /opt/openusbtreeview/
+install -m 644 "$SRC/openusbtreeview.py" /opt/openusbtreeview/
 
-cat > /usr/local/bin/usbtreeview <<'EOF'
+cat > /usr/local/bin/openusbtreeview <<'EOF'
 #!/bin/sh
-exec python3 /opt/usbtreeview/usbtreeview.py "$@"
+exec python3 /opt/openusbtreeview/openusbtreeview.py "$@"
 EOF
-chmod 755 /usr/local/bin/usbtreeview
+chmod 755 /usr/local/bin/openusbtreeview
 
-cat > /usr/share/applications/usbtreeview.desktop <<'EOF'
+cat > /usr/share/applications/openusbtreeview.desktop <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=USB Device Tree Viewer
+Name=Open USB Tree View
 GenericName=USB inspector
 Comment=USB device tree with fully decoded descriptor details
-Exec=usbtreeview
+Exec=openusbtreeview
 Icon=usb
 Terminal=false
 Categories=System;HardwareTools;
 EOF
 
 if [ "$UDEV" = 1 ]; then
-    printf 'SUBSYSTEM=="usb", MODE="0666"\n' > /etc/udev/rules.d/99-usbtreeview.rules
+    printf 'SUBSYSTEM=="usb", MODE="0666"\n' > /etc/udev/rules.d/99-openusbtreeview.rules
     udevadm control --reload-rules
     # NOTE: a plain `udevadm trigger` sends change events and does NOT re-apply
     # node modes — the --action=add form is required on live devices.
@@ -51,6 +51,6 @@ fi
 
 echo
 echo "Installed. Run:"
-echo "  usbtreeview                 # GUI"
-echo "  usbtreeview --console       # text report"
-echo "  usbtreeview --console --out report.txt --xml report.xml"
+echo "  openusbtreeview                 # GUI"
+echo "  openusbtreeview --console       # text report"
+echo "  openusbtreeview --console --out report.txt --xml report.xml"

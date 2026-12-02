@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-usbtreeview - USB Device Tree Viewer for Linux
-A feature port of Uwe Sieber's USBTreeView for Windows.
+openusbtreeview - USB Device Tree Viewer for Linux
+Modeled on Uwe Sieber's USBTreeView for Windows (independent reimplementation).
 
 GUI mode (GTK3): tree view + decoded-descriptor detail pane.
-Console mode:  usbtreeview.py --console [--out report.txt] [--xml report.xml]
+Console mode:  openusbtreeview.py --console [--out report.txt] [--xml report.xml]
 
 Full descriptor access needs root (or a udev rule for /dev/bus/usb).
 """
@@ -25,7 +25,7 @@ except Exception:
     Gtk = Gdk = GLib = Pango = None
     HAVE_GTK = False
 
-CFG_DIR = os.path.join(os.path.expanduser("~"), ".config", "usbtreeview")
+CFG_DIR = os.path.join(os.path.expanduser("~"), ".config", "openusbtreeview")
 CFG_FILE = os.path.join(CFG_DIR, "config.json")
 REN_FILE = os.path.join(CFG_DIR, "renames.json")
 
@@ -74,7 +74,7 @@ def save_renames(rm):
 # ---------------------------------------------------------------------------
 class App(Gtk.Window if HAVE_GTK else object):
     def __init__(self):
-        Gtk.Window.__init__(self, title="USB Device Tree Viewer (Linux) v%s" % VERSION)
+        Gtk.Window.__init__(self, title="openusbtreeview - USB Device Tree Viewer v%s" % VERSION)
         self.cfg = load_cfg()
         self.renames = load_renames()
         self.scanner = Scanner()
@@ -685,7 +685,7 @@ class App(Gtk.Window if HAVE_GTK else object):
 
     def _about(self, *_):
         about = Gtk.AboutDialog(transient_for=self, modal=True)
-        about.set_program_name("USB Device Tree Viewer (Linux)")
+        about.set_program_name("openusbtreeview")
         about.set_version(VERSION)
         about.set_comments(
             "A Linux port of the concept of USBTreeView by Uwe Sieber.\n"
@@ -788,7 +788,7 @@ def _has_real(n):
 # ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(
-        prog="usbtreeview", description="USB Device Tree Viewer for Linux")
+        prog="openusbtreeview", description="USB Device Tree Viewer for Linux")
     ap.add_argument("--console", action="store_true",
                     help="print report to stdout instead of opening the GUI")
     ap.add_argument("--out", metavar="FILE", help="write report to FILE")

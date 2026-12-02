@@ -5,7 +5,8 @@ GitHub Release notes mirror the matching entry below.
 
 ## [v1.0.0] — 2026-11-15 — x86-64 + ARM64
 
-First public release.
+First public release. (Briefly published as "usbtreeview"; renamed to
+openusbtreeview to avoid the name collision with Uwe Sieber's USBTreeView.)
 
 ### Added
 - GTK3 device tree: PCI host controllers → root hubs → hubs → devices →
@@ -27,8 +28,8 @@ First public release.
 - Console mode (`--console`) for headless / scripted use.
 - Privilege model: full raw access as root or via a udev rw rule
   (`full (udev ACL)`); graceful sysfs-only fallback for unprivileged users.
-- Debian/Ubuntu `install.sh`: apt deps, `/opt` install,
-  `/usr/local/bin/usbtreeview` launcher, `.desktop` entry, optional
+- Debian/Ubuntu `install.sh`: apt deps, `/opt/openusbtreeview` install,
+  `/usr/local/bin/openusbtreeview` launcher, `.desktop` entry, optional
   `--with-udev-rule`.
 - Verified platforms: Ubuntu 24.04 x86-64 and Debian bookworm ARM64
   (aarch64, GTK 3.24) — GUI, console reports and XML validated on both.
@@ -39,5 +40,5 @@ First public release.
 - Device "eject" and some Windows-specific device-instance fields have no
   Linux equivalent.
 
-[unreleased]: https://github.com/M0thMachines/usbtreeview/compare/v1.0.0...HEAD
-[v1.0.0]: https://github.com/M0thMachines/usbtreeview/releases/tag/v1.0.0
+[unreleased]: https://github.com/M0thMachines/openusbtreeview/compare/v1.0.0...HEAD
+[v1.0.0]: https://github.com/M0thMachines/openusbtreeview/releases/tag/v1.0.0

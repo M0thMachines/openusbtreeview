@@ -1333,7 +1333,7 @@ def build_report(roots, stats, verbosity=1, filter_str=None, xml=False):
         return xml_report(roots, stats)
     L = []
     L.append("=" * 72)
-    L.append(" USB Device Tree Report - usbtreeview-linux v%s" % VERSION)
+    L.append(" USB Device Tree Report - openusbtreeview v%s" % VERSION)
     L.append("=" * 72)
     L.append(field("Host", socket.gethostname()))
     L.append(field("Kernel", platform.release()))
@@ -1361,8 +1361,8 @@ def build_report(roots, stats, verbosity=1, filter_str=None, xml=False):
 def xml_report(roots, stats):
     import xml.etree.ElementTree as ET
     import datetime, socket, platform
-    r = ET.Element("usbtreeview", {
-        "tool": "usbtreeview-linux", "version": VERSION,
+    r = ET.Element("openusbtreeview", {
+        "tool": "openusbtreeview", "version": VERSION,
         "host": socket.gethostname(), "kernel": platform.release(),
         "date": datetime.datetime.now().isoformat(timespec="seconds"),
         "access": stats.get("access", ""),
