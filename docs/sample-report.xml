@@ -1,4 +1,4 @@
-<openusbtreeview tool="openusbtreeview" version="1.0.0" host="jdc-dynamo-1" kernel="7.0.0-44-generic" date="2026-12-02T15:08:17" access="full (udev ACL)">
+<openusbtreeview tool="openusbtreeview" version="1.1.0" host="jdc-dynamo-1" kernel="7.0.0-44-generic" date="2026-12-03T13:13:51" access="full (udev ACL)">
   <node kind="host" label="PCI [8086:2937] 82801I (ICH9 Family) USB UHCI Controller #4 (uhci_hcd)" sysfs="/sys/bus/pci/devices/0000:00:1a.0" usb_id="8086:2937" product="82801I (ICH9 Family) USB UHCI Controller #4" driver="uhci_hcd">
     <node kind="roothub" label="[01.001] Full-Speed USB root hub [1d6b:0001]" sysfs="/sys/bus/usb/devices/usb1" usb_id="1d6b:0001" busnum="1" devnum="1" speed="12" product="UHCI Host Controller" manufacturer="Linux 7.0.0-44-generic uhci_hcd" serial="0000:00:1a.0" driver="usb" bConfigurationValue="1" devpath="0" authorized="1" bcdUSB="1.10" class="09.00.00">
       <device_descriptor bcdUSB="1.10" class="09" subclass="00" protocol="00" maxPacket0="64" idVendor="1d6b" idProduct="0001" bcdDevice="7.00" iManufacturer="3" iProduct="2" iSerialNumber="1" bNumConfigurations="1" raw="12011001090000406b1d0100000703020101" />

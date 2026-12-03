@@ -3,6 +3,49 @@
 All notable changes to USB Device Tree Viewer (Linux), newest release first.
 GitHub Release notes mirror the matching entry below.
 
+## [v1.1.0] — 2026-12-03 — x86-64 + ARM64
+
+### Added
+- **HTML report** — dark-styled, self-contained (`--html`, File menu
+  "Save report as HTML"); renders the tree + full detail sections.
+- **PDF report** — paginated pure-Python PDF writer, no external deps
+  (`--pdf`, File menu "Save report as PDF").
+- **XML report read-back** — `--from-xml file.xml` and Ctrl+O open in the
+  GUI.
+- **Windows-integration equivalents (Linux-native)**:
+  - *Safely remove (unbind driver)* / *Re-bind driver* in the Device menu
+    and context menu — unbinds/rebinds every interface driver of a device
+    (verified end-to-end: input device disappears on unbind, returns on
+    rebind).
+  - Maximum detail dumps **all readable sysfs attributes** per device
+    (registry-view equivalent).
+  - Child-device integration expanded: `/dev/sdX` block devices with size
+    and mount points (drive-letter equivalent), `/dev/ttyACM*` serial
+    ports (COM-port equivalent), child network interfaces with stats,
+    input and other child devices.
+- **BOS descriptor support** — fetched via libusb, decoded (USB 2.0
+  extension, Superspeed USB/Isoc, Container ID, Platform/CAP supp,
+  Billboard, OTA); **Container ID** shown per device (USBTreeView parity).
+- **Class-specific descriptor decoders**: Audio (AC/AS/GS), Video
+  (VC/VS incl. format GUID naming), CCID, HID (bcdHID, report-descriptor
+  entries); richer HUB descriptor decode (power switching, over-current,
+  TT, power ratings).
+- Superspeed link-lanes (`rx_lanes`/`tx_lanes`) and human-readable speed
+  labels (`480 Mbit/s (High-Speed)` …).
+- Dark GTK theme: custom CSS across window/tree/toolbar/statusbar
+  (matches the HTML report palette); accent-colored controllers,
+  suspended/unconfigured state colors tuned for the dark palette.
+
+### Fixed
+- `UnicodeDecodeError` when dumping binary sysfs attributes.
+- HID descriptor entry layout (3-byte entries; correct 0x22 Report type).
+
+### Verified
+- x86-64 (Ubuntu 24.04, kernel 7.0.0-44): GUI + console + all four report
+  formats + unbind/rebind live test on real USB device.
+- ARM64 (Debian bookworm aarch64, emulated): same build, console +
+  HTML + PDF all pass.
+
 ## [v1.0.0] — 2026-11-15 — x86-64 + ARM64
 
 First public release. (Briefly published as "usbtreeview"; renamed to
@@ -40,5 +83,6 @@ openusbtreeview to avoid the name collision with Uwe Sieber's USBTreeView.)
 - Device "eject" and some Windows-specific device-instance fields have no
   Linux equivalent.
 
-[unreleased]: https://github.com/M0thMachines/openusbtreeview/compare/v1.0.0...HEAD
+[unreleased]: https://github.com/M0thMachines/openusbtreeview/compare/v1.1.0...HEAD
+[v1.1.0]: https://github.com/M0thMachines/openusbtreeview/releases/tag/v1.1.0
 [v1.0.0]: https://github.com/M0thMachines/openusbtreeview/releases/tag/v1.0.0

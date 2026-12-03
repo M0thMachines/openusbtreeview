@@ -14,7 +14,8 @@ import os
 import sys
 import time
 
-from usbdata import VERSION, Scanner, build_report, UsbNode
+from usbdata import (VERSION, Scanner, build_report, build_html, build_pdf,
+                     parse_report_xml, UsbNode)
 
 try:
     import gi
@@ -30,6 +31,57 @@ CFG_FILE = os.path.join(CFG_DIR, "config.json")
 REN_FILE = os.path.join(CFG_DIR, "renames.json")
 
 KIND_GLYPH = {"host": "▤", "roothub": "◎", "device": "●", "intf": "▫"}
+
+# palette (same family as the HTML report and openhwinfo's dark look)
+BG = "#151a21"
+PANEL = "#1b222c"
+FG = "#d7dee8"
+MUTED = "#94a2b3"
+ACCENT = "#4d9fff"
+
+_CSS = b"""
+window, popover, dialog { background-color: #151a21; color: #d7dee8; }
+menubar { background-color: #1b222c; color: #d7dee8; border: none; padding: 2px; }
+menubar > menuitem { padding: 4px 10px; border-radius: 4px; }
+menubar > menuitem:hover { background-color: #2a3542; }
+menu { background-color: #1b222c; color: #d7dee8; border: 1px solid #2f3b49;
+       border-radius: 6px; padding: 4px; }
+menu menuitem:hover { background-color: #31628f; color: #ffffff; }
+toolbar { background-image: linear-gradient(to bottom, #1e2631, #1b222c);
+          padding: 6px 8px; }
+button { background-image: none; background-color: #232c38; color: #d7dee8;
+         border: 1px solid #2f3b49; border-radius: 5px; padding: 4px 10px; }
+button:hover { background-color: #2a3542; border-color: #3d4a5a; }
+button:active, togglebutton:checked { background-color: #31628f; }
+combobox button { background-image: none; background-color: #232c38;
+                  color: #d7dee8; border: 1px solid #2f3b49; border-radius: 5px; }
+entry, searchentry { background-color: #161d26; color: #d7dee8;
+                     border: 1px solid #2f3b49; border-radius: 6px; padding: 4px 8px; }
+scrolledwindow, frame, paned > separator { background-color: #151a21; }
+paned > separator { background-color: #2a3542; min-width: 1px; min-height: 1px; }
+treeview.view { background-color: #161d26; color: #d7dee8; }
+treeview.view:selected { background-color: #31628f; color: #ffffff; }
+treeview.view:hover { background-color: #1d2733; }
+textview text { background-color: #1b222c; color: #d7dee8; }
+statusbar { background-color: #1b222c; color: #94a2b3; border-top: 1px solid #2a3542; }
+statusbar label { color: #94a2b3; }
+separator { background-color: #2a3542; }
+"""
+
+
+def apply_css():
+    st = Gtk.Settings.get_default()
+    if st is not None:
+        st.set_property("gtk-application-prefer-dark-theme", True)
+        try:
+            st.set_property("gtk-theme-name", "Adwaita-dark")
+        except Exception:
+            pass
+    prov = Gtk.CssProvider()
+    prov.load_from_data(_CSS)
+    Gtk.StyleContext.add_provider_for_screen(
+        Gdk.Screen.get_default(), prov,
+        Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
 # ---------------------------------------------------------------------------
@@ -75,6 +127,7 @@ def save_renames(rm):
 class App(Gtk.Window if HAVE_GTK else object):
     def __init__(self):
         Gtk.Window.__init__(self, title="openusbtreeview - USB Device Tree Viewer v%s" % VERSION)
+        apply_css()
         self.cfg = load_cfg()
         self.renames = load_renames()
         self.scanner = Scanner()
@@ -91,6 +144,7 @@ class App(Gtk.Window if HAVE_GTK else object):
         self.find_matches = []
         self.find_pos = -1
         self.last_stats = {}
+        self._unbound = {}          # node.key -> (sysdir, driver pairs)
 
         self.set_default_size(self.cfg.get("w", 1150), self.cfg.get("h", 730))
         if self.cfg.get("x") is not None and self.cfg.get("y") is not None:
@@ -155,6 +209,10 @@ class App(Gtk.Window if HAVE_GTK else object):
         fmenu.append(Gtk.SeparatorMenuItem())
         fmenu.append(item("_Save report...", (Gdk.KEY_s, Gdk.ModifierType.CONTROL_MASK), self._save_report))
         fmenu.append(item("Save report as X_ML...", None, self._save_xml))
+        fmenu.append(item("Save report as _HTML...", None, self._save_html))
+        fmenu.append(item("Save report as _PDF...", None, self._save_pdf))
+        fmenu.append(Gtk.SeparatorMenuItem())
+        fmenu.append(item("_Open XML report...", (Gdk.KEY_o, Gdk.ModifierType.CONTROL_MASK), self._open_xml))
         fmenu.append(Gtk.SeparatorMenuItem())
         fmenu.append(item("_Quit", (Gdk.KEY_q, Gdk.ModifierType.CONTROL_MASK), lambda w: self.destroy()))
         f = Gtk.MenuItem(label="_File")
@@ -199,6 +257,8 @@ class App(Gtk.Window if HAVE_GTK else object):
         dmenu2.append(item("_Copy detail", (Gdk.KEY_c, Gdk.ModifierType.CONTROL_MASK), self._copy_detail))
         dmenu2.append(item("Save _detail as...", None, self._save_detail))
         dmenu2.append(item("_Reset device (USB port reset)", None, self._reset_device))
+        dmenu2.append(item("_Safely remove (unbind driver)", None, self._unbind))
+        dmenu2.append(item("_Re-bind driver", None, self._bind))
         dmenu2.append(item("_Rename item (F2)", None, self._rename))
         d = Gtk.MenuItem(label="_Device")
         d.set_submenu(dmenu2)
@@ -437,17 +497,17 @@ class App(Gtk.Window if HAVE_GTK else object):
         txt = "%s %s" % (KIND_GLYPH.get(node.kind, "●"), label)
         esc = GLib.markup_escape_text(txt)
         if node.ghost:
-            esc = '<span foreground="#c0392b" strikethrough="true">%s</span>' % esc
+            esc = '<span foreground="#e06c5b" strikethrough="true">%s</span>' % esc
         elif node.new and self.opt_highlight:
-            esc = '<span foreground="#2e8b57" weight="bold">%s</span>' % esc
+            esc = '<span foreground="#4fbf7f" weight="bold">%s</span>' % esc
         elif node.kind == "device" and node.suspended():
-            esc = '<span foreground="#888888" style="italic">%s — suspended</span>' % esc
+            esc = '<span foreground="#7f8a96" style="italic">%s — suspended</span>' % esc
         elif node.kind == "host":
-            esc = '<span weight="bold">%s</span>' % esc
+            esc = '<span foreground="#4d9fff" weight="bold">%s</span>' % esc
         elif node.kind == "roothub":
-            esc = '<span foreground="#2874a6">%s</span>' % esc
+            esc = '<span foreground="#5aa2d8">%s</span>' % esc
         if node.kind == "device" and not node.configured() and not node.ghost:
-            esc = '<span foreground="#b7950b">%s</span>' % esc
+            esc = '<span foreground="#d9b310">%s</span>' % esc
         return esc
 
     # -- selection / detail ---------------------------------------------------
@@ -608,6 +668,87 @@ class App(Gtk.Window if HAVE_GTK else object):
                 self._say("save failed: %s" % e)
         dlg.destroy()
 
+    def _save_html(self, *_):
+        dlg = Gtk.FileChooserDialog(title="Save HTML report", parent=self,
+                                    action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Save", Gtk.ResponseType.OK)
+        dlg.set_current_name("usb-report.html")
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+            try:
+                with open(path, "w") as f:
+                    f.write(build_html(self.roots, self.last_stats, self.verbosity))
+                self._say("HTML report written: %s" % path)
+            except OSError as e:
+                self._say("save failed: %s" % e)
+        dlg.destroy()
+
+    def _save_pdf(self, *_):
+        dlg = Gtk.FileChooserDialog(title="Save PDF report", parent=self,
+                                    action=Gtk.FileChooserAction.SAVE)
+        dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Save", Gtk.ResponseType.OK)
+        dlg.set_current_name("usb-report.pdf")
+        if dlg.run() == Gtk.ResponseType.OK:
+            path = dlg.get_filename()
+            try:
+                txt = build_report(self.roots, self.last_stats, self.verbosity)
+                with open(path, "wb") as f:
+                    f.write(build_pdf(txt))
+                self._say("PDF report written: %s" % path)
+            except OSError as e:
+                self._say("save failed: %s" % e)
+        dlg.destroy()
+
+    def _open_xml(self, *_):
+        dlg = Gtk.FileChooserDialog(title="Open XML report", parent=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons("_Cancel", Gtk.ResponseType.CANCEL, "_Open", Gtk.ResponseType.OK)
+        if dlg.run() == Gtk.ResponseType.OK:
+            try:
+                txt = parse_report_xml(dlg.get_filename())
+                self.detail.get_buffer().set_text(txt)
+                self._say("loaded XML report: %s" % dlg.get_filename())
+            except Exception as e:
+                self._say("open failed: %s" % e)
+        dlg.destroy()
+
+    def _unbind(self, *_):
+        node = self._current_node()
+        if node is None or node.kind != "device":
+            self._say("select a device to safely remove")
+            return
+        d = Gtk.MessageDialog(parent=self, modal=True,
+                              message_type=Gtk.MessageType.WARNING,
+                              buttons=Gtk.ButtonsType.YES_NO,
+                              text="Safely remove %s?" % node.label())
+        d.format_secondary_text(
+            "The kernel driver will be unbound (Linux equivalent of 'Safely\n"
+            "Remove Hardware'). Use Re-bind driver to bring it back, or\n"
+            "physically unplug the device.")
+        ok = d.run() == Gtk.ResponseType.YES
+        d.destroy()
+        if not ok:
+            return
+        try:
+            msg, pairs = self.scanner.unbind_node(node)
+            self._unbound[node.key] = (node.sysdir, pairs)
+            self._say(msg)
+        except Exception as e:
+            self._say("unbind failed: %s" % e)
+        self._refresh()
+
+    def _bind(self, *_):
+        node = self._current_node()
+        if node is None or node.kind != "device":
+            self._say("select a device (with an unbound driver) to re-bind")
+            return
+        pairs = self._unbound.pop(node.key, (None, None))[1]
+        try:
+            self._say(self.scanner.bind_node(node, pairs))
+        except Exception as e:
+            self._say("bind failed: %s" % e)
+        self._refresh()
+
     def _save_detail(self, *_):
         node = self._current_node()
         if node is None:
@@ -706,6 +847,8 @@ class App(Gtk.Window if HAVE_GTK else object):
                             ("Copy _detail", self._copy_detail),
                             ("Save _detail...", self._save_detail),
                             ("_Reset device", self._reset_device),
+                            ("Safely _remove (unbind)", self._unbind),
+                            ("_Re-bind driver", self._bind),
                             ("R_ename", self._rename)]:
                 mi = Gtk.MenuItem(label=lbl, use_underline=True)
                 mi.connect("activate", cb)
@@ -793,13 +936,21 @@ def main():
                     help="print report to stdout instead of opening the GUI")
     ap.add_argument("--out", metavar="FILE", help="write report to FILE")
     ap.add_argument("--xml", metavar="FILE", help="write XML report to FILE")
+    ap.add_argument("--html", metavar="FILE", help="write HTML report to FILE")
+    ap.add_argument("--pdf", metavar="FILE", help="write PDF report to FILE")
+    ap.add_argument("--from-xml", metavar="FILE",
+                    help="read back a saved XML report and print it")
     ap.add_argument("--verbosity", type=int, default=1, choices=(0, 1, 2),
                     help="0=tree only, 1=standard, 2=extended (hex dumps)")
     ap.add_argument("--version", action="version", version=VERSION)
     args = ap.parse_args()
 
+    if args.from_xml:
+        print(parse_report_xml(args.from_xml))
+        return 0
+
     scanner = Scanner()
-    if args.console or args.xml:
+    if args.console or args.xml or args.html or args.pdf:
         roots, stats = scanner.scan()
         wrote = False
         if args.out:
@@ -813,6 +964,17 @@ def main():
             with open(args.xml, "w") as f:
                 f.write(rep + "\n")
             print("written: %s" % args.xml)
+            wrote = True
+        if args.html:
+            with open(args.html, "w") as f:
+                f.write(build_html(roots, stats, args.verbosity))
+            print("written: %s" % args.html)
+            wrote = True
+        if args.pdf:
+            rep = build_report(roots, stats, args.verbosity, xml=False)
+            with open(args.pdf, "wb") as f:
+                f.write(build_pdf(rep))
+            print("written: %s" % args.pdf)
             wrote = True
         if not wrote:
             print(build_report(roots, stats, args.verbosity,

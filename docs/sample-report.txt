@@ -1,0 +1,404 @@
+========================================================================
+ USB Device Tree Report - openusbtreeview v1.1.0
+========================================================================
+Host                       : jdc-dynamo-1
+Kernel                     : 7.0.0-44-generic
+Date                       : 2026-12-03 13:13:51
+Access                     : full (udev ACL)  (libusb-1.0 active)
+Controllers / Buses / Devices : 8 / 8 / 1
+
+------------------------------------------------------------------------
+USB device tree
+------------------------------------------------------------------------
+├─ ▤ PCI [8086:2937] 82801I (ICH9 Family) USB UHCI Controller #4 (uhci_hcd)
+│  └─ ◎ [01.001] Full-Speed USB root hub [1d6b:0001]
+├─ ▤ PCI [8086:2938] 82801I (ICH9 Family) USB UHCI Controller #5 (uhci_hcd)
+│  └─ ◎ [04.001] Full-Speed USB root hub [1d6b:0001]
+├─ ▤ PCI [8086:2939] 82801I (ICH9 Family) USB UHCI Controller #6 (uhci_hcd)
+│  └─ ◎ [05.001] Full-Speed USB root hub [1d6b:0001]
+├─ ▤ PCI [8086:293c] 82801I (ICH9 Family) USB2 EHCI Controller #2 (ehci-pci)
+│  └─ ◎ [02.001] High-Speed USB root hub [1d6b:0002]
+├─ ▤ PCI [8086:2934] 82801I (ICH9 Family) USB UHCI Controller #1 (uhci_hcd)
+│  └─ ◎ [06.001] Full-Speed USB root hub [1d6b:0001]
+├─ ▤ PCI [8086:2935] 82801I (ICH9 Family) USB UHCI Controller #2 (uhci_hcd)
+│  └─ ◎ [07.001] Full-Speed USB root hub [1d6b:0001]
+├─ ▤ PCI [8086:2936] 82801I (ICH9 Family) USB UHCI Controller #3 (uhci_hcd)
+│  └─ ◎ [08.001] Full-Speed USB root hub [1d6b:0001]
+└─ ▤ PCI [8086:293a] 82801I (ICH9 Family) USB2 EHCI Controller #1 (ehci-pci)
+   └─ ◎ [03.001] High-Speed USB root hub [1d6b:0002]
+      └─ ● [03.002] QEMU USB Tablet [0627:0001]
+
+====================================================================
+USB Host Controller PCI [8086:2937] 82801I (ICH9 Family) USB UHCI Controller #4 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1a.0
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2937
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #4
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[01.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 001 / 001
+Path                       : usb1 / 0
+Sysfs                      : /sys/bus/usb/devices/usb1
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:2938] 82801I (ICH9 Family) USB UHCI Controller #5 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1a.1
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2938
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #5
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[04.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 004 / 001
+Path                       : usb4 / 0
+Sysfs                      : /sys/bus/usb/devices/usb4
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:2939] 82801I (ICH9 Family) USB UHCI Controller #6 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1a.2
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2939
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #6
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[05.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 005 / 001
+Path                       : usb5 / 0
+Sysfs                      : /sys/bus/usb/devices/usb5
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:293c] 82801I (ICH9 Family) USB2 EHCI Controller #2 (ehci-pci)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1a.7
+PCI class                  : 0x0c0320
+PCI device                 : 8086:293c
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB2 EHCI Controller #2
+Subsystem                  : 1af4:1100
+Kernel driver              : ehci-pci
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[02.001] High-Speed USB root hub [1d6b:0002]
+====================================================================
+Bus / Device               : 002 / 001
+Path                       : usb2 / 0
+Sysfs                      : /sys/bus/usb/devices/usb2
+Speed                      : 480 Mbit/s (High-Speed)
+USB ID                     : 1d6b:0002
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:2934] 82801I (ICH9 Family) USB UHCI Controller #1 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1d.0
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2934
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #1
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[06.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 006 / 001
+Path                       : usb6 / 0
+Sysfs                      : /sys/bus/usb/devices/usb6
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:2935] 82801I (ICH9 Family) USB UHCI Controller #2 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1d.1
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2935
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #2
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[07.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 007 / 001
+Path                       : usb7 / 0
+Sysfs                      : /sys/bus/usb/devices/usb7
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:2936] 82801I (ICH9 Family) USB UHCI Controller #3 (uhci_hcd)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1d.2
+PCI class                  : 0x0c0300
+PCI device                 : 8086:2936
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB UHCI Controller #3
+Subsystem                  : 1af4:1100
+Kernel driver              : uhci_hcd
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[08.001] Full-Speed USB root hub [1d6b:0001]
+====================================================================
+Bus / Device               : 008 / 001
+Path                       : usb8 / 0
+Sysfs                      : /sys/bus/usb/devices/usb8
+Speed                      : 12 Mbit/s (Full-Speed)
+USB ID                     : 1d6b:0001
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 0
+Total power requested      : 0 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+USB Host Controller PCI [8086:293a] 82801I (ICH9 Family) USB2 EHCI Controller #1 (ehci-pci)
+====================================================================
+Sysfs path                 : /sys/bus/pci/devices/0000:00:1d.7
+PCI class                  : 0x0c0320
+PCI device                 : 8086:293a
+PCI name (pci.ids)         : 82801I (ICH9 Family) USB2 EHCI Controller #1
+Subsystem                  : 1af4:1100
+Kernel driver              : ehci-pci
+Power state                : D0
+Runtime status             : active
+NUMA node                  : -1
+CPU affinity               : 0-7
+
+====================================================================
+[03.001] High-Speed USB root hub [1d6b:0002]
+====================================================================
+Bus / Device               : 003 / 001
+Path                       : usb3 / 0
+Sysfs                      : /sys/bus/usb/devices/usb3
+Speed                      : 480 Mbit/s (High-Speed)
+USB ID                     : 1d6b:0002
+Device revision            : 0700
+Device class               : 09.00.00 (Hub)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 0 mA
+Power level                : auto
+Attached devices           : 1
+Total power requested      : 100 mA (bus-power budget per port: 500 mA)
+
+Root hub port status is not exposed by the kernel over sysfs;
+hub port status is shown for real hubs only (requires root).
+
+====================================================================
+[03.002] QEMU USB Tablet [0627:0001]
+====================================================================
+Bus / Device               : 003 / 002
+Path                       : usb3 / 1
+Sysfs                      : /sys/bus/usb/devices/3-1
+Speed                      : 480 Mbit/s (High-Speed)
+USB ID                     : 0627:0001
+Device revision            : 0000
+Device class               : 00.00.00 (per-interface)
+Configured                 : yes (config 1)
+Authorized                 : yes
+Kernel driver              : usb
+Max power (descriptor)     : 100 mA
+Power level                : auto
+
+Device Descriptor:
+  bcdUSB                   : 2.00
+  class/subclass/protocol  : 00.00.00 (per-interface)
+  bMaxPacketSize0          : 64
+  idVendor:idProduct       : 0627:0001
+  bcdDevice                : 0.00
+  iManufacturer            : 1 (QEMU)
+  iProduct                 : 3 (QEMU USB Tablet)
+  iSerialNumber            : 10 (28754-0000:00:1d.7-1)
+  bNumConfigurations       : 1
+  0000: 12 01 00 02 00 00 00 40 27 06 01 00 00 00 01 03 .......@'.......
+  0010: 0a 01                                           ..
+
+---- Configuration 1: raw descriptor stream, 34 bytes (reconstructed from kernel cache; device rejected GET_DESCRIPTOR) ----
+
+Configuration Descriptor: value 1, 1 interfaces, total length 34
+  bmAttributes             : 0x07 (Bus-Powered)
+  bMaxPower                : 320 mA
+  iConfiguration           : 50
+
+Interface Descriptor: number 0, alt 0
+  class/subclass/protocol  : 03.00.00 (HID)
+  HID boot interface       : no
+  Endpoint: address 0x01 (IN (device->host)), transfer Interrupt
+    wMaxPacketSize           : 0x0008 (8 bytes)
+    bInterval                : 4
+    bcdHID                   : 0.01
+    bCountryCode             : 0
+    Report descriptor length : 74
+
+String Descriptors:
+  [1]: QEMU
+  [3]: QEMU USB Tablet
+  [10]: 28754-0000:00:1d.7-1
+  sysfs manufacturer: QEMU
+  sysfs product: QEMU USB Tablet
+  sysfs serial: 28754-0000:00:1d.7-1
+
+All readable sysfs attributes (registry equivalent):
+  3-1:1.0/ (sub-device)
+  authorized = 1
+  avoid_reset_quirk = 0
+  bConfigurationValue = 1
+  bDeviceClass = 00
+  bDeviceProtocol = 00
+  bDeviceSubClass = 00
+  bMaxPacketSize0 = 64
+  bMaxPower = 100mA
+  bNumConfigurations = 1
+  bNumInterfaces = 1
+  bcdDevice = 0000
+  bmAttributes = a0
+  busnum = 3
+  configuration = HID Tablet
+  dev = 189:257
+  devnum = 2
+  devpath = 1
+  driver -> usb
+  ep_00/ (sub-device)
+  idProduct = 0001
+  idVendor = 0627
+  ltm_capable = no
+  manufacturer = QEMU
+  maxchild = 0
+  port -> usb3-port1
+  power/ (sub-device)
+  product = QEMU USB Tablet
+  quirks = 0x0
+  removable = unknown
+  remove = <not readable>
+  rx_lanes = 1
+  serial = 28754-0000:00:1d.7-1
+  speed = 480
+  subsystem -> usb
+  tx_lanes = 1
+  uevent = MAJOR=189 MINOR=257 DEVNAME=bus/usb/003/002 DEVTYPE=usb_device DRIVER=usb PRODUCT=627/1/0 TYPE=0/0/0 BUSNUM=003 DEVNUM=0
+  urbnum = 92
+  version = 2.00

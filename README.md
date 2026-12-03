@@ -15,7 +15,7 @@ Pure Python 3 — **no compiled dependencies**, runs unmodified on **x86-64 and
 ARM64**. USB access is libusb-1.0 via `ctypes`; enumeration is kernel sysfs;
 GUI is GTK3 via PyGObject typelibs.
 
-**Latest release: [v1.0.0](https://github.com/M0thMachines/openusbtreeview/releases/latest)**
+**Latest release: [v1.1.0](https://github.com/M0thMachines/openusbtreeview/releases/latest)**
 · [source](https://github.com/M0thMachines/openusbtreeview) ·
 [changelog](CHANGELOG.md)
 
@@ -49,7 +49,9 @@ python3 openusbtreeview.py
 ```bash
 openusbtreeview                                 # GUI
 openusbtreeview --console                       # text report to stdout
-openusbtreeview --console --out report.txt --xml report.xml
+openusbtreeview --console --out report.txt --xml report.xml \
+                --html report.html --pdf report.pdf
+openusbtreeview --from-xml report.xml           # read a saved report back
 ```
 
 (installed path; otherwise `python3 openusbtreeview.py …`)
@@ -93,8 +95,14 @@ console + XML reports pass, GUI runs (see `docs/screenshot-arm64.png`).
 | Root hub port status | not obtainable from Linux kernels — noted in report |
 | Devices rejecting GET_DESCRIPTOR | fallback: raw stream reconstructed from kernel-cached descriptors (e.g. QEMU tablet, rc=-9); reports mark `source="kernel-cache"` |
 | Device reset | Device menu → Reset (libusb_reset_device) |
+| Safe removal / eject | Linux equivalent: Device menu → *Safely remove (unbind driver)* / *Re-bind driver* (all interface drivers; root) |
+| Registry key view | Linux equivalent: Maximum detail dumps **all readable sysfs attributes** per device |
+| Drive letters / COM ports | Linux equivalents in detail pane: `/dev/sdX` + mount points + size, `/dev/ttyACM*`, child net/input devices |
+| Device Container ID | read from the BOS descriptor and shown per device |
+| Report: save, XML/HTML/PDF export | File menu + `--out`/`--xml`/`--html`/`--pdf`; dark-styled HTML, paginated PDF, XML mirrors the tree |
+| XML report read-back | Ctrl+O in the GUI, `--from-xml` on the CLI |
+| Class-specific descriptor decoders | Audio (AC/AS), Video (VC/VS incl. GUID formats), CCID, HID, HUB |
 | Rename item + persistence | F2 / Device menu, stored in `~/.config/openusbtreeview/renames.json` |
-| Report: save, XML export | toolbar + `--out`/`--xml`; XML schema mirrors the tree |
 | Refresh + new/removed device diff | toolbar Refresh, ghost markers |
 | Find / filter | Ctrl+F find + toolbar filter entry |
 | View options (detail level, expand, highlight) | Detail level Minimum/Standard/Maximum, options menu, persisted to config.json |
@@ -103,6 +111,12 @@ console + XML reports pass, GUI runs (see `docs/screenshot-arm64.png`).
 
 Known intentional gaps: UAC/SELuS power trees, USBSTOR/enum-driver internals,
 tray icon, per-language .ini localization — Windows-specific or kernel-hidden.
+
+### Sample reports
+
+Real output from a test VM: [text](docs/sample-report.txt) ·
+[XML](docs/sample-report.xml) · [HTML](docs/sample-report.html) ·
+[PDF](docs/sample-report.pdf)
 
 ## Headless display (remote box)
 

@@ -13,7 +13,7 @@ import time
 import glob
 import ctypes
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 # ---------------------------------------------------------------------------
 # static USB knowledge
@@ -300,6 +300,17 @@ class LibUsb:
     def get_devdesc_raw(self, handle):
         return self.control_retry(handle, 0x80, 6, (1 << 8) | 0, 0, 18)
 
+    def get_bos_raw(self, handle):
+        """BOS descriptor (GET_DESCRIPTOR type 0x0B at device level)."""
+        head = self.control_in(handle, 0x80, 6, (0x0B << 8) | 0, 0, 5, timeout=250)
+        if not head or len(head) < 5:
+            return None
+        total = int.from_bytes(head[2:4], "little")
+        if total <= 5:
+            return head
+        return self.control_in(handle, 0x80, 6, (0x0B << 8) | 0, 0,
+                               min(total, 1024), timeout=400)
+
     def get_config_raw(self, handle, cfgval):
         head = self.control_retry(handle, 0x80, 6, (2 << 8) | cfgval, 0, 9)
         if not head or len(head) < 4:
@@ -464,10 +475,22 @@ def fmt_endpoint(d, verbose=True):
     return "\n".join(lines)
 
 
-def fmt_extra(type_, data, verbosity):
+def fmt_extra(type_, data, verbosity, intfcls=None):
     name = DESC_TYPE_NAMES.get(type_, "class/vendor-specific")
     hdr = "Descriptor 0x%02x (%s), %d bytes" % (type_, name, len(data))
-    if type_ == 0x29 and len(data) >= 10:  # HUB descriptor
+    if type_ in (0x21, 0x24, 0x25) and intfcls is not None:
+        dec = None
+        if intfcls == 1:
+            dec = fmt_audio_extra(type_, data, verbosity)
+        elif intfcls == 0x0E:
+            dec = fmt_video_extra(type_, data, verbosity)
+        elif intfcls == 0x0B:
+            dec = fmt_ccid_extra(type_, data, verbosity)
+        elif intfcls in (3, 0x0A) and type_ == 0x21:
+            dec = fmt_hid_extra(data, verbosity)
+        if dec:
+            return dec
+    if type_ == 0x29 and len(data) >= 7:  # HUB
         ports = data[2]
         wchars = int.from_bytes(data[3:5], "little")
         tt = ["integrated TT (multi-TT)" if (wchars >> 5) & 1 == 0 and (wchars >> 7) & 1 == 0
@@ -493,6 +516,21 @@ def fmt_extra(type_, data, verbosity):
         if verbosity >= 2:
             l.append(hexdump(data))
         return "\n".join(l)
+    # class-specific decoders (USBTreeView decodes Audio/UVC/CCID etc.)
+    dec = None
+    try:
+        if intfcls == 0x01:
+            dec = fmt_audio_extra(type_, data, verbosity)
+        elif intfcls == 0x0E:
+            dec = fmt_video_extra(type_, data, verbosity)
+        elif intfcls == 0x0B:
+            dec = fmt_ccid_extra(type_, data, verbosity)
+        elif intfcls == 0x03 and type_ == 0x21:
+            dec = fmt_hid_extra(data, verbosity)
+    except Exception:
+        dec = None
+    if dec:
+        return hdr + "\n" + dec
     if verbosity >= 2 or type_ not in (0x22, 0x23):
         return hdr + "\n" + hexdump(data, limit=64 if verbosity < 2 else None)
     return hdr + " (payload suppressed, verbosity<extended)"
@@ -513,6 +551,7 @@ def fmt_config(raw, verbosity, strings):
                 out.append(field("  iConfiguration", strings.get(d[8], str(d[8]))))
         elif t == 0x04 and len(d) >= 9:
             cls, sub, proto = d[5], d[6], d[7]
+            cur_intf = cls
             out.append("")
             out.append("Interface Descriptor: number %d, alt %d" % (d[2], d[3]))
             out.append(field("  class/subclass/protocol", "%02x.%02x.%02x (%s)"
@@ -534,7 +573,7 @@ def fmt_config(raw, verbosity, strings):
         elif t == 0x06 and len(d) >= 10:
             out.append("Device Qualifier present (bcdDevice %s)" % bcd(int.from_bytes(d[7:9], "little")))
         elif len(d) >= 2:
-            out.append("  " + fmt_extra(t, d, verbosity).replace("\n", "\n  "))
+            out.append("  " + fmt_extra(t, d, verbosity, cur_intf).replace("\n", "\n  "))
     return "\n".join(out)
 
 
@@ -672,6 +711,7 @@ class UsbNode:
         self.raw_cfgs = {}          # cfgval -> raw bytes
         self.cfg_cached = False     # raw_cfgs reconstructed from kernel cache
         self.devdesc_raw = None
+        self.bos_raw = None             # BOS descriptor bytes (USB 3.x)
         self.strings = {}           # idx -> string
         self.port_status = {}       # port -> int or None
         self.access_note = None
@@ -700,7 +740,15 @@ class UsbNode:
 
     def speed_str(self):
         s = self.sys.get("speed")
-        return s + " Mbit/s" if s else (SPEEDS.get(self.speed, "unknown") if self.speed is not None else "unknown")
+        if s:
+            nice = {"1.5": "1.5 Mbit/s (Low-Speed)", "12": "12 Mbit/s (Full-Speed)",
+                    "480": "480 Mbit/s (High-Speed)",
+                    "5000": "5 Gbit/s (SuperSpeed)",
+                    "10000": "10 Gbit/s (SuperSpeed+)",
+                    "20000": "20 Gbit/s (SuperSpeed+ 2x2)",
+                    "40000": "40 Gbit/s (USB4/TB3)"}.get(s, s + " Mbit/s")
+            return nice
+        return SPEEDS.get(self.speed, "unknown") if self.speed is not None else "unknown"
 
     def suspended(self):
         return self.sys.get("state") == "suspended"
@@ -856,9 +904,11 @@ class UsbNode:
     def _fmt_intf_only(raw, num, verbosity, strings):
         out = []
         on = False
+        cur_cls = None
         for t, d in walk_config(raw):
             if t == 0x04 and len(d) >= 9:
                 on = (d[2] == num)
+                cur_cls = d[5]
             if on:
                 if t == 0x04:
                     out.append("Interface alt %d: class %02x.%02x.%02x, %d endpoints"
@@ -866,7 +916,7 @@ class UsbNode:
                 elif t == 0x05:
                     out.append("  " + fmt_endpoint(d).replace("\n", "\n  "))
                 elif len(d) >= 2:
-                    out.append("  " + fmt_extra(t, d, verbosity).replace("\n", "\n  "))
+                    out.append("  " + fmt_extra(t, d, verbosity, cur_cls).replace("\n", "\n  "))
         return "\n".join(out)
 
     def _detail_device(self, L, verbosity):
@@ -890,6 +940,12 @@ class UsbNode:
             L.append(field("  bNumConfigurations", d["bNumConfigurations"]))
             if verbosity >= 2 and self.devdesc_raw:
                 L.append(hexdump(self.devdesc_raw))
+        if self.bos_raw:
+            bos = decode_bos(self.bos_raw, self.strings)
+            if bos:
+                L.append("")
+                L.append("Binary Object Store Descriptor:")
+                L.extend(bos)
         if self.raw_cfgs:
             for val in sorted(self.raw_cfgs):
                 raw = self.raw_cfgs[val]
@@ -928,14 +984,39 @@ class UsbNode:
             for p in range(1, ports + 1):
                 st = self.port_status.get(p)
                 L.append("  Port %d: %s" % (p, decode_port_status(st, self._is_usb3())))
-        # children
+        # children (Linux equivalent of USBTreeView's child-device integration:
+        # drive letters / COM ports / network / bluetooth)
         kids = child_devices(self.sysdir) if self.sysdir else {}
         for kind, lst in kids.items():
-            if lst:
+            if kind == "block" and lst:
+                descs = []
+                for b in sorted(set(lst)):
+                    sz = block_size_str(b)
+                    descs.append("%s%s" % (b, " (%s)" % sz if sz else ""))
+                L.append(field("Child block devices (drives)", ", ".join(descs)))
+            elif kind == "net" and lst:
+                L.append(field("Child network interfaces", ", ".join(sorted(set(lst)))))
+                for ifn in sorted(set(lst)):
+                    for line in net_stats(ifn):
+                        L.append("  " + line)
+            elif kind == "tty" and lst:
+                L.append(field("Child serial ports (COM equivalent)",
+                               ", ".join("/dev/tty%s" % t for t in sorted(set(lst)))))
+            elif lst and kind == "other":
                 L.append(field("Child " + kind + " devices", ", ".join(sorted(set(lst)))))
+        bt = bluetooth_info(self.sysdir) if self.sysdir else []
+        for line in bt:
+            L.append("  " + line)
         m = mounts_for(kids.get("block", []))
         if m:
             L.append(field("Mounts", "; ".join(m)))
+        if verbosity >= 2 and self.sysdir:
+            attrs = all_sysfs_attrs(self.sysdir)
+            if attrs:
+                L.append("")
+                L.append("All readable sysfs attributes (registry equivalent):")
+                for a in attrs:
+                    L.append("  " + a)
 
     def _summary(self, L):
         s = self.sys
@@ -975,6 +1056,10 @@ class UsbNode:
                            self.sys.get("bDeviceClass") == "09" else drv or "none (driver per interface)"))
             if s.get("modalias"):
                 L.append(field("Modalias", s["modalias"]))
+            if self.bos_raw:
+                cid = container_id_of(self.bos_raw)
+                if cid:
+                    L.append(field("Container ID", cid))
             if s.get("maxpower_mA") is not None:
                 L.append(field("Max power (descriptor)", "%d mA" % s["maxpower_mA"]))
             fld("Power level", s.get("level"))
@@ -1178,6 +1263,8 @@ class Scanner:
             return
         try:
             node.devdesc_raw = usb.get_devdesc_raw(h)
+            if node.kind == "device":
+                node.bos_raw = usb.get_bos_raw(h)
             ncfg = (node.desc or {}).get("bNumConfigurations", 0)
             if not ncfg:
                 ncfg = int(node.sys.get("bNumConfigurations") or 0)
@@ -1285,6 +1372,103 @@ class Scanner:
         if r != 0:
             raise IOError("reset failed: %s" % self.usb.strerror(r))
         return "device reset OK"
+
+    def _driver_links(self, node):
+        """All bound driver links for a node: device-level AND per-interface."""
+        out = []
+        if not node.sysdir or not os.path.isdir(node.sysdir):
+            return out
+        def probe(devdir):
+            drv = os.path.join(devdir, "driver")
+            if os.path.islink(drv):
+                name = os.path.basename(os.readlink(drv))
+                if name == "usb":       # generic bus driver: not unbindable
+                    return
+                out.append((os.path.basename(devdir), name))
+        probe(node.sysdir)
+        try:
+            for name in os.listdir(node.sysdir):
+                p = os.path.join(node.sysdir, name)
+                if os.path.isdir(p) and ":" in name:   # interface dir X:Y.Z
+                    probe(p)
+        except OSError:
+            pass
+        return out
+
+    def unbind_node(self, node):
+        """Safely-remove equivalent: unbind all kernel drivers (needs root).
+        Returns (message, pairs) — pairs can be fed back to bind_node."""
+        pairs = self._driver_links(node)
+        if not pairs:
+            raise FileNotFoundError("no bound driver under %s" % node.sysdir)
+        msgs = []
+        for dev_id, drv in pairs:
+            drvdir = "/sys/bus/usb/drivers/%s" % drv
+            if not os.path.isdir(drvdir):
+                raise FileNotFoundError("driver dir missing: %s" % drvdir)
+            with open(os.path.join(drvdir, "unbind"), "w") as f:
+                f.write(dev_id + "\n")
+            msgs.append("'%s' unbound from %s" % (drv, dev_id))
+        return "; ".join(msgs), pairs
+
+    def bind_node(self, node, pairs=None):
+        """Re-attach drivers after unbind (needs root)."""
+        if not pairs:
+            pairs = self._driver_links(node)
+        if not pairs:
+            raise FileNotFoundError(
+                "no driver info left on %s — re-bind from the same session "
+                "after unbind, or unplug/replug" % os.path.basename(node.sysdir))
+        msgs = []
+        for dev_id, drv in pairs:
+            drvdir = "/sys/bus/usb/drivers/%s" % drv
+            if not os.path.isdir(drvdir):
+                msgs.append("driver dir missing: %s" % drv)
+                continue
+            try:
+                with open(os.path.join(drvdir, "bind"), "w") as f:
+                    f.write(dev_id + "\n")
+                msgs.append("'%s' re-bound to %s" % (drv, dev_id))
+            except OSError as e:
+                msgs.append("bind %s failed: %s" % (dev_id, e))
+        return "; ".join(msgs)
+
+    def read_speed_test(self, node, mb=64):
+        """USBTreeView 'Test Read Speed' equivalent: timed raw read of first
+        child block device (needs root; disturbs nothing but page cache)."""
+        kids = child_devices(node.sysdir) if node.sysdir else {}
+        blocks = [b for b in kids.get("block", []) if os.path.exists("/sys/block/" + b)]
+        if not blocks:
+            raise FileNotFoundError("no whole-disk block device under this USB device")
+        disk = sorted(blocks)[0]
+        path = "/dev/" + disk
+        n = mb * 1024 * 1024
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            try:
+                os.posix_fadvise(fd, 0, n, os.POSIX_FADV_DONTNEED)
+            except (OSError, AttributeError):
+                pass
+            t0 = time.time()
+            got = 0
+            off = 0
+            while got < n:
+                chunk = os.pread(fd, min(1024 * 1024, n - got), off)
+                if not chunk:
+                    break
+                got += len(chunk)
+                off += len(chunk)
+            dt = max(time.time() - t0, 1e-6)
+        finally:
+            try:
+                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+            except (OSError, AttributeError):
+                pass
+            os.close(fd)
+        if not got:
+            raise IOError("read returned no data from " + path)
+        return "read %.1f MiB from %s: %.1f MiB/s" % (got / 1048576.0, path,
+                                                      got / 1048576.0 / dt)
 
 
 # ---------------------------------------------------------------------------
@@ -1503,3 +1687,485 @@ def xml_report(roots, stats):
         add(r, n)
     ET.indent(r)
     return ET.tostring(r, encoding="unicode")
+
+
+# ---------------------------------------------------------------------------
+# class-specific descriptor decoders (Audio / Video / CCID / HID)
+# ---------------------------------------------------------------------------
+def le(b, i, n):
+    return int.from_bytes(b[i:i + n], "little")
+
+
+def guid_str(g):
+    return "%08X-%04X-%04X-%s-%s" % (
+        le(g, 0, 4), le(g, 4, 2), le(g, 6, 2),
+        g[8:10].hex().upper(), g[10:16].hex().upper())
+
+
+GUID_NAMES = {
+    "32595559-0000-0010-8000-00AA00389B71": "YUY2 (4:2:2)",
+    "56555959-0000-0010-8000-00AA00389B71": "YUYV (4:2:2)",
+    "55595659-0000-0010-8000-00AA00389B71": "YVYU (4:2:2)",
+    "59565559-0000-0010-8000-00AA00389B71": "UYVY (4:2:2)",
+    "20202059-0000-0010-8000-00AA00389B71": "Y8 (mono)",
+    "3231564E-0000-0010-8000-00AA00389B71": "NV12 (4:2:0)",
+    "3231564D-0000-0010-8000-00AA00389B71": "NV21 (4:2:0)",
+    "00000014-0000-0010-8000-00AA00389B71": "RGB24",
+    "00000016-0000-0010-8000-00AA00389B71": "RGB565",
+    "47504A4D-0000-0010-8000-00AA00389B71": "Motion JPEG",
+    "74946A40-0000-0010-8000-00AA00389B71": "H.264 Base profile",
+    "74946A41-0000-0010-8000-00AA00389B71": "H.264 Main profile",
+    "74946A42-0000-0010-8000-00AA00389B71": "H.264 Extended profile",
+    "74946A43-0000-0010-8000-00AA00389B71": "H.264 High profile",
+    "74946A44-0000-0010-8000-00AA00389B71": "H.264 Scalable High profile",
+}
+
+TERMINAL_NAMES = {
+    0x0101: "USB Streaming", 0x0102: "USB Recording",
+    0x0201: "Microphone (generic)", 0x0202: "Embedded Microphone",
+    0x0203: "PC Speaker (out)", 0x0301: "Speaker (out)", 0x0401: "Headphones (out)",
+    0x020101: "Camera", 0x020102: "Panel", 0x020103: "Camera: Webcam",
+    0x020104: "Camera: Sensor",
+}
+
+
+def fmt_audio_extra(type_, data, verbosity):
+    """UAC1/UAC2 class-specific (0x24 CS_INTERFACE, 0x25 CS_ENDPOINT)."""
+    if type_ not in (0x24, 0x25) or len(data) < 4:
+        return None
+    sub = data[2]
+    l = []
+    if sub == 0x01 and len(data) >= 9:  # AC Header
+        adcv = le(data, 3, 2)
+        l.append(field("  AC Header", "Audio Class %s, total %d bytes"
+                       % ("%d.%02d" % (adcv >> 8, adcv & 0xFF), le(data, 5, 2))))
+    elif sub in (0x02, 0x03) and len(data) >= 7:  # input/output terminal
+        tt = le(data, 3, 2)
+        nm = TERMINAL_NAMES.get(tt, "terminal type 0x%04x" % tt)
+        l.append(field("  %s terminal" % ("Input" if sub == 0x02 else "Output"),
+                       "%s, id %d" % (nm, data[2 + 3] if False else data[2 + 3])))
+    elif sub == 0x06 and len(data) >= 5:  # feature unit
+        l.append(field("  Feature Unit", "id %d, %d channels"
+                       % (data[3], (len(data) - 6) if len(data) > 6 else 1)))
+    elif sub == 0x07 and len(data) >= 6:  # processing unit
+        l.append(field("  Processing Unit", "id %d, mask 0x%04x"
+                       % (data[3], le(data, 4, 2))))
+    elif sub == 0x0A and len(data) >= 8:  # clock source (UAC2)
+        l.append(field("  Clock Source", "id %d, connected to %d"
+                       % (data[3], data[4])))
+    elif type_ == 0x25 and len(data) >= 4:  # CS endpoint
+        l.append(field("  Audio streaming endpoint", "subtype 0x%02x" % sub))
+    if not l:
+        return None
+    return "\n".join(l)
+
+
+def fmt_video_extra(type_, data, verbosity):
+    """UVC 1.0/1.1/1.5 class-specific (0x24) incl. MJPEG/frame-based/H.264."""
+    if type_ not in (0x24, 0x25) or len(data) < 4:
+        return None
+    sub = data[2]
+    l = []
+    if sub == 0x01 and len(data) >= 5:  # VC_HEADER
+        l.append(field("  VC Header", "UVC version %d.%02d"
+                       % (le(data, 3, 2) >> 8, le(data, 3, 2) & 0xFF)))
+    elif sub in (0x02, 0x03, 0x04) and len(data) >= 6:  # VC terminals/PU
+        tt = le(data, 4, 2)
+        nm = TERMINAL_NAMES.get(tt, "type 0x%04x" % tt)
+        l.append(field("  VC %s" % ("Input Terminal" if sub == 2 else
+                                    "Output Terminal" if sub == 3 else "Processing Unit"),
+                       "%s, id %d" % (nm, data[3])))
+    elif sub == 0x04 and len(data) >= 19:  # VS_FORMAT_UNCOMPRESSED
+        g = guid_str(data[3:19])
+        l.append(field("  VS Format (uncompressed)",
+                       "%s%s" % (GUID_NAMES.get(g, "format"),
+                                 " [" + g + "]" if g not in GUID_NAMES else "")))
+    elif sub == 0x05 and len(data) >= 25:  # VS_FRAME_UNCOMPRESSED
+        w, h = le(data, 5, 2), le(data, 7, 2)
+        fi = le(data, 18, 4) or 1
+        l.append(field("  VS Frame", "%dx%d @ %.1f fps" % (w, h, 1e7 / fi)))
+    elif sub == 0x06 and len(data) >= 19:  # VS_FORMAT_MJPEG
+        g = guid_str(data[3:19])
+        l.append(field("  VS Format (MJPEG)", "%s%s"
+                       % (GUID_NAMES.get(g, "codec"),
+                          " [" + g + "]" if g not in GUID_NAMES else "")))
+    elif sub == 0x07 and len(data) >= 21:  # VS_FRAME_MJPEG
+        w, h = le(data, 10, 2), le(data, 12, 2)
+        fi = le(data, 17, 4) or 1
+        l.append(field("  VS Frame (MJPEG)", "%dx%d @ %.1f fps" % (w, h, 1e7 / fi)))
+    elif sub in (0x0D, 0x10) and len(data) >= 19:  # VS_FORMAT_FRAME_BASED (H.264 etc.)
+        g = guid_str(data[3:19])
+        l.append(field("  VS Format (frame-based)", "%s%s"
+                       % (GUID_NAMES.get(g, "codec"),
+                          " [" + g + "]" if g not in GUID_NAMES else "")))
+    elif sub in (0x0E, 0x11) and len(data) >= 15:  # VS_FRAME_FRAME_BASED
+        w, h = le(data, 4, 2), le(data, 6, 2)
+        fi = le(data, 11, 4) or 1
+        l.append(field("  VS Frame (frame-based)", "%dx%d @ %.1f fps" % (w, h, 1e7 / fi)))
+    if not l:
+        return None
+    return "\n".join(l)
+
+
+def fmt_ccid_extra(type_, data, verbosity):
+    """Smart-card CCID descriptor (interface class 0x0B)."""
+    if type_ != 0x21 or len(data) < 10:
+        return None
+    l = [field("  bcdCCID", "%d.%02d" % (le(data, 2, 2) >> 8, le(data, 2, 2) & 0xFF)),
+         field("  bMaxSlotCount", data[4]),
+         field("  dwFeatures", "0x%08x" % le(data, 5, 4)),
+         field("  dwClockFrequency", "%d kHz" % le(data, 10, 4))]
+    if len(data) >= 54:
+        l.append(field("  bMaxDataSize", "%d bytes" % le(data, 50, 4)))
+    return "\n".join(l)
+
+
+def fmt_hid_extra(data, verbosity):
+    """HID descriptor (type 0x21)."""
+    if len(data) < 6:
+        return None
+    l = [field("  bcdHID", "%d.%02d" % (le(data, 2, 2) >> 8, le(data, 2, 2) & 0xFF)),
+         field("  bCountryCode", data[4])]
+    for i in range(data[5]):
+        off = 6 + i * 3
+        if off + 2 >= len(data):
+            break
+        t = data[off]
+        ln = le(data, off + 1, 2)
+        kind = {0x21: "HID", 0x22: "Report", 0x23: "Physical"}.get(t, "0x%02x" % t)
+        l.append(field("  %s descriptor length" % kind, ln))
+    return "\n".join(l)
+
+
+# ---------------------------------------------------------------------------
+# BOS (Binary Object Store) decoding: Container ID, platform caps, billboard
+# ---------------------------------------------------------------------------
+def container_id_of(raw):
+    if not raw:
+        return None
+    i, n = 5, raw[4]
+    for _ in range(n):
+        if i + 3 > len(raw) or raw[i] < 3:
+            break
+        if raw[i + 1] == 0x10 and raw[i + 2] == 0x03 and raw[i] >= 19:
+            return guid_str(raw[i + 3:i + 19])
+        i += raw[i]
+    return None
+
+
+def decode_bos(raw, strings=None):
+    if not raw or len(raw) < 5 or raw[1] != 0x0B:
+        return None
+    out = [field("  bcdUSB/BOS", "wTotalLength %d, %d device capabilities"
+                 % (le(raw, 2, 2), raw[4]))]
+    i, n = 5, raw[4]
+    capnames = {0: "Wireless", 1: "Extension", 2: "USB 2.0 Extension",
+                3: "Container ID", 4: "Platform", 5: "Root Hub (3.x)",
+                6: "User Service request (3.2)", 7: "USB 3.2 Host Hardware",
+                10: "Alternate settings (SS RAM)", 11: "Endpoint capabilities (SS)",
+                12: "Vendor-type (SS RAM)", 13: "Billboard", 15: "OTA"}
+    for _ in range(n):
+        if i + 3 > len(raw) or raw[i] < 3:
+            break
+        ln, dt, ct = raw[i], raw[i + 1], raw[i + 2]
+        if dt != 0x10:
+            break
+        nm = capnames.get(ct, "type %d" % ct)
+        seg = raw[i:i + ln]
+        out.append("  Device Capability: " + nm)
+        try:
+            if ct == 2 and ln >= 7:
+                attrs = le(seg, 3, 4)
+                out.append(field("    attributes", "0x%08x%s" % (
+                    attrs, " (U1/U2 exit: LPM capable)" if attrs & 1 else "")))
+            elif ct == 3 and ln >= 19:
+                out.append(field("    Container ID", guid_str(seg[3:19])))
+            elif ct == 4 and ln >= 20:
+                out.append(field("    UUID", guid_str(seg[4:20])))
+                if ln >= 25:
+                    out.append(field("    profile", "minor 0x%04x, major 0x%04x"
+                                     % (le(seg, 21, 2), le(seg, 23, 2))))
+            elif ct == 5 and ln >= 12:
+                u1 = bool(le(seg, 4, 1) & 1) if ln >= 5 else False
+                out.append(field("    protocol", "%d.%02d" % (le(seg, 8, 2) >> 8,
+                                                              le(seg, 8, 2) & 0xFF)))
+            elif ct == 13 and ln >= 48:  # billboard
+                iurl = seg[3]
+                url = (strings or {}).get(iurl)
+                vconn = le(seg, 6, 2)
+                out.append(field("    additional info URL", url or str(iurl)))
+                out.append(field("    VCONN power", "%d mW%s" % (
+                    vconn & 0x7FFF, " (not required)" if vconn & 0x8000 else "")))
+                nam = seg[4]
+                out.append(field("    alternate modes", "%d (preferred %d)"
+                                 % (nam, seg[5])))
+                for k in range(nam):
+                    off = 44 + k * 4
+                    if off + 3 >= len(seg):
+                        break
+                    out.append(field("      alt mode %d" % k,
+                                     "SVID 0x%04x, mode %d" % (le(seg, off, 2), seg[off + 2])))
+        except Exception:
+            out.append("    (decode error)")
+        i += ln
+    return out
+
+
+# ---------------------------------------------------------------------------
+# child-device helpers (drives / network / bluetooth)
+# ---------------------------------------------------------------------------
+def human_size(nbytes):
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if nbytes < 1024 or unit == "TiB":
+            return "%.1f %s" % (nbytes, unit) if unit != "B" else "%d B" % nbytes
+        nbytes /= 1024.0
+
+
+def block_size_str(name):
+    # strip partition digits to find the parent disk
+    disk = name.rstrip("0123456789") or name
+    for cand in (name, disk):
+        v = read_int("/sys/block/%s/size" % cand)
+        if v:
+            return human_size(v * 512)
+    return None
+
+
+def net_stats(ifname):
+    base = "/sys/class/net/" + ifname
+    if not os.path.isdir(base):
+        return []
+    out = []
+    st = read_file(os.path.join(base, "operstate"))
+    if st:
+        out.append("interface %s: state %s" % (ifname, st))
+    sp = read_int(os.path.join(base, "speed"))
+    if sp and sp > 0:
+        out.append("interface %s: link speed %d Mbps" % (ifname, sp))
+    rx = read_int(os.path.join(base, "statistics", "rx_bytes"))
+    tx = read_int(os.path.join(base, "statistics", "tx_bytes"))
+    if rx is not None and tx is not None:
+        out.append("interface %s: RX %s / TX %s"
+                   % (ifname, human_size(rx), human_size(tx)))
+    return out
+
+
+def bluetooth_info(sysdir):
+    out = []
+    for p in (glob.glob(os.path.join(sysdir, "*/bluetooth/*")) +
+              glob.glob(os.path.join(sysdir, "bluetooth/*"))):
+        name = os.path.basename(p)
+        if not name.startswith("hci"):
+            continue
+        addr = read_file("/sys/class/bluetooth/%s/address" % name)
+        out.append("Bluetooth controller: %s%s" %
+                   (name, " (address %s)" % addr if addr else ""))
+    return out
+
+
+def all_sysfs_attrs(sysdir):
+    """'Registry' equivalent: every readable sysfs attribute of a device."""
+    out = []
+    try:
+        entries = sorted(os.listdir(sysdir))
+    except OSError:
+        return out
+    for name in entries:
+        p = os.path.join(sysdir, name)
+        if os.path.islink(p):
+            try:
+                out.append("%s -> %s" % (name, os.path.basename(os.readlink(p))))
+            except OSError:
+                pass
+        elif os.path.isdir(p):
+            out.append("%s/ (sub-device)" % name)
+        else:
+            try:
+                with open(p, "rb") as f:
+                    raw = f.read(200)
+                txt = raw.decode("utf-8", "replace").strip()
+                if txt and all(ord(c) >= 32 or c in "\t\n\r" for c in txt):
+                    out.append("%s = %s" % (name, txt.replace("\n", " ")[:120]))
+            except OSError:
+                out.append("%s = <not readable>" % name)
+        if len(out) >= 300:
+            out.append("... (truncated)")
+            break
+    return out
+
+
+# ---------------------------------------------------------------------------
+# HTML and PDF report builders
+# ---------------------------------------------------------------------------
+_HTML_CSS = """
+body{background:#151a21;color:#d7dee8;font:13px/1.5 'Segoe UI',sans-serif;margin:24px}
+h1{color:#4d9fff;font-size:22px;margin:0 0 4px}
+h2{color:#94a2b3;font-size:15px;border-bottom:1px solid #2a3542;margin-top:28px}
+table{border-collapse:collapse;margin:10px 0 20px}
+td{border:1px solid #2a3542;padding:4px 12px}
+td:first-child{color:#94a2b3}
+pre{background:#1b222c;border:1px solid #2a3542;border-radius:6px;padding:12px;
+overflow-x:auto;font:12px/1.45 Consolas,'DejaVu Sans Mono',monospace;color:#d7dee8}
+.tree{color:#9fd0ff}
+a{color:#4d9fff}
+"""
+
+
+def build_html(roots, stats, verbosity=1):
+    import html as H
+    import datetime
+    import socket
+    import platform
+
+    def tree_lines(nodes, prefix, depth=0):
+        lines = []
+        for n in nodes:
+            if n.kind == "intf":
+                continue
+            lines.append(("  " * depth) + "&#9679; " + H.escape(n.label()) +
+                         (" <i>(removed)</i>" if n.ghost else ""))
+            lines += tree_lines(n.children, prefix, depth + 1)
+        return lines
+
+    parts = []
+    parts.append("<!DOCTYPE html><html><head><meta charset='utf-8'>")
+    parts.append("<title>openusbtreeview report %s</title><style>%s</style></head><body>"
+                 % (H.escape(VERSION), _HTML_CSS))
+    parts.append("<h1>USB Device Tree Report</h1>")
+    parts.append("<div>openusbtreeview v%s &mdash; %s</div>"
+                 % (VERSION, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+    parts.append("<table>")
+    for k in ("Host", "Kernel", "Access", "Controllers", "Buses", "Devices", "Interfaces"):
+        v = {"Host": socket.gethostname(), "Kernel": platform.release()}.get(k)
+        if v is None:
+            v = stats.get(k.lower(), "")
+        if v != "" and v is not None:
+            parts.append("<tr><td>%s</td><td>%s</td></tr>" % (k, H.escape(str(v))))
+    parts.append("</table>")
+    parts.append("<h2>Device tree</h2><pre class='tree'>"
+                 + "\n".join(tree_lines(roots, "")) + "</pre>")
+
+    def emit(nodes):
+        for n in nodes:
+            if n.kind == "intf":
+                continue
+            parts.append("<h2>%s</h2>" % H.escape(n.label()))
+            parts.append("<pre>%s</pre>" % H.escape(n.detail(verbosity)))
+            emit(n.children)
+
+    emit(roots)
+    parts.append("</body></html>")
+    return "\n".join(parts)
+
+
+def build_pdf(text):
+    """Minimal dependency-free PDF of the text report (Courier, A4)."""
+    lines = []
+    for ln in text.replace("\t", "  ").splitlines():
+        ln = ln[:95]
+        lines.append(ln)
+    lines_per_page = 58
+    chunks = [lines[i:i + lines_per_page] for i in range(0, len(lines), lines_per_page)] or [[]]
+
+    def esc(s):
+        return s.replace("\\", r"\\").replace("(", r"\(").replace(")", r"\)")
+
+    # object layout: 1=catalog, 2=pages, 3=font, then per page: page obj + content obj
+    objs = []
+    cat_id = 1
+    pages_id = 2
+    font_id = 3
+    objs.append(None)   # placeholder 1
+    objs.append(None)   # placeholder 2
+    objs.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Courier >>")
+    page_objs = []
+    content_objs = []
+    for ch in chunks:
+        page_id = len(objs) + 1
+        page_objs.append(page_id)
+        objs.append(None)
+        cont_id = len(objs) + 1
+        ops = ["BT /F1 7.6 Tf 40 800 Td 10.2 TL"] + \
+              ["(%s) Tj T*" % esc(ln) for ln in ch] + ["ET"]
+        content_objs.append(cont_id)
+        objs.append(b" ".join(ops) if False else " ".join(ops).encode("latin-1", "replace"))
+    for i, (pid, cid) in enumerate(zip(page_objs, content_objs)):
+        objs[pid - 1] = (b"<< /Type /Page /Parent %d 0 R /MediaBox [0 0 595 842] "
+                         b"/Resources << /Font << /F1 %d 0 R >> >> /Contents %d 0 R >>"
+                         % (pages_id, font_id, cid))
+    kids = " ".join("%d 0 R" % p for p in page_objs)
+    objs[pages_id - 1] = ("<< /Type /Pages /Kids [%s] /Count %d >>"
+                          % (kids, len(page_objs))).encode()
+    objs[cat_id - 1] = ("<< /Type /Catalog /Pages %d 0 R >>" % pages_id).encode()
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for i, o in enumerate(objs, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % i
+        if o is not None:
+            out += o
+        out += b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n" % (len(objs) + 1)
+    out += b"0000000000 65535 f \n"
+    for off in offsets:
+        out += b"%010d 00000 n \n" % off
+    out += b"trailer\n<< /Size %d /Root %d 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objs) + 1, cat_id, xref)
+    return bytes(out)
+
+
+# ---------------------------------------------------------------------------
+# XML report reader (--from-xml / GUI Open)
+# ---------------------------------------------------------------------------
+def parse_report_xml(path):
+    import xml.etree.ElementTree as ET
+    root = ET.parse(path).getroot()
+    out = ["=" * 68,
+           "XML report: %s" % os.path.basename(path),
+           "=" * 68]
+    for k in ("tool", "version", "host", "kernel", "date", "access"):
+        if root.get(k):
+            out.append(field(k, root.get(k)))
+    stats = {"devices": 0, "controllers": 0, "configurations": 0,
+             "endpoints": 0, "ports": 0}
+    def walk(el, depth):
+        for n in el.findall("node"):
+            if n.get("kind") == "device":
+                stats["devices"] += 1
+            if n.get("kind") == "host":
+                stats["controllers"] += 1
+            out.append("  " * depth + "• " + (n.get("label") or n.get("sysfs") or "?") +
+                       (" [REMOVED]" if n.get("ghost") else "") +
+                       (" [%s]" % n.get("usb_id") if n.get("usb_id") else ""))
+            d = n.find("device_descriptor")
+            if d is not None:
+                out.append("  " * (depth + 1) + "bcdUSB %s, class %s, VID:PID %s:%s, rev %s"
+                           % (d.get("bcdUSB"), d.get("class"), d.get("idVendor"),
+                              d.get("idProduct"), d.get("bcdDevice")))
+            for cfg in n.findall("configuration"):
+                stats["configurations"] += 1
+                eps = cfg.findall("endpoint")
+                stats["endpoints"] += len(eps)
+                out.append("  " * (depth + 1) + "Configuration %s: %s interfaces, %d endpoints, "
+                           "max power %s mA%s" % (cfg.get("value"), cfg.get("bNumInterfaces"),
+                                                  len(eps), cfg.get("maxPower_mA"),
+                                                  " (kernel-cache)" if cfg.get("source") == "kernel-cache" else ""))
+                for e in eps:
+                    out.append("  " * (depth + 2) + "EP %s %s %s, maxPacket %s, interval %s"
+                               % (e.get("number"), e.get("direction"), e.get("transfer"),
+                                  e.get("maxPacket"), e.get("interval")))
+            for ps in n.findall("port_status"):
+                stats["ports"] += 1
+                out.append("  " * (depth + 1) + "Port %s: %s" % (ps.get("port"), ps.get("decoded")))
+            for s in n.findall("strings/string"):
+                out.append("  " * (depth + 1) + "string[%s]: %s" % (s.get("index"), s.get("value")))
+            walk(n, depth + 1)
+    walk(root, 0)
+    out.append("")
+    out.append(field("Totals", "%d devices, %d controllers, %d configurations, "
+                     "%d endpoints, %d hub ports"
+                     % (stats["devices"], stats["controllers"], stats["configurations"],
+                        stats["endpoints"], stats["ports"])))
+    return "\n".join(out)
