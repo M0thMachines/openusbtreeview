@@ -18,7 +18,8 @@ first. GitHub Release notes mirror the matching entry below.
   - Device names from the PnP registry, including `@usbport.inf` style
     indirect strings.
 - **Tk GUI fallback** for Windows (any platform without GTK3): same tree,
-  detail panes, reports and `--from-xml` read-back.
+  detail panes, reports and `--from-xml` read-back. View menu with
+  **Expand All / Collapse All** (Ctrl++ / Ctrl+-).
 - Windows install/run instructions in the README
   (*Install & run (Windows x64 / ARM64)*).
 

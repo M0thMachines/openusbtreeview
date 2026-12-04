@@ -1442,6 +1442,23 @@ class Scanner:
                     desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
                                               drives, kids_map, drvmap)
                     break
+            else:
+                # PnP parent not among the controller interfaces (unusual
+                # filter drivers, virtual HC stacks): keep the hub and its
+                # subtree visible rather than silently dropping it.
+                rreg = winusb.enum_info(hinst)
+                rh = UsbNode("roothub", hpath)
+                rh.instance = hinst
+                busnum = len(roots) + 1
+                rh.sys = {"busnum": busnum, "devnum": 1, "speed": "480",
+                          "driver": rreg.get("service") or "usbhub",
+                          "state": "connected"}
+                rh.win = {"driverkey": hinst,
+                          "service": rreg.get("service"),
+                          "reg": _reg_lines(rreg)}
+                roots.append(rh)
+                desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
+                                          drives, kids_map, drvmap)
         all_nodes = []
 
         def collect(ns):

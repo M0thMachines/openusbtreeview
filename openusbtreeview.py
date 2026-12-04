@@ -978,6 +978,13 @@ class TkApp:
         fm.add_separator()
         fm.add_command(label="Exit", command=self.root.destroy)
         mb.add_cascade(label="File", menu=fm)
+        vm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
+                     activebackground=self.ACCENT, activeforeground="#ffffff")
+        vm.add_command(label="Expand All", accelerator="Ctrl++",
+                       command=self._expand_all)
+        vm.add_command(label="Collapse All", accelerator="Ctrl+-",
+                       command=self._collapse_all)
+        mb.add_cascade(label="View", menu=vm)
         dm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
                      activebackground=self.ACCENT, activeforeground="#ffffff")
         dm.add_command(label="Safely remove (disable)", command=self._unbind)
@@ -1007,6 +1014,8 @@ class TkApp:
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
         self.root.bind("<F5>", lambda e: self.refresh())
         self.root.bind("<Control-q>", lambda e: self.root.destroy())
+        self.root.bind("<Control-plus>", self._expand_all)
+        self.root.bind("<Control-minus>", self._collapse_all)
         self.refresh()
         self.root.mainloop()
 
@@ -1017,6 +1026,23 @@ class TkApp:
         roots, self.stats = self.scanner.scan(prev_keys=None)
         for n in roots:
             self._add("", n)
+
+    def _walk_iids(self, parent=None):
+        for iid in (self.tree.get_children(parent) if parent is not None
+                    else self.tree.get_children("")):
+            yield iid
+            for x in self._walk_iids(iid):
+                yield x
+
+    def _expand_all(self, *_):
+        for iid in self._walk_iids():
+            if self.tree.get_children(iid):
+                self.tree.item(iid, open=True)
+
+    def _collapse_all(self, *_):
+        for iid in self._walk_iids():
+            if self.tree.get_children(iid):
+                self.tree.item(iid, open=False)
 
     def _add(self, parent_iid, node):
         tk = self.tk

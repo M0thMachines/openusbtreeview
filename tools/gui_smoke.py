@@ -13,6 +13,10 @@ def walk(iid):
     for c in app.tree.get_children(iid):
         yield from walk(c)
 
+def walk_iids(app):
+    for r in app.tree.get_children(""):
+        yield from walk(r)
+
 n = 0
 for iid in list(app.tree.get_children("")):
     for j in walk(iid):
@@ -23,5 +27,15 @@ txt = app.det.get("1.0", tk.END)
 print("nodes clicked:", n)
 print("detail len:", len(txt))
 assert n > 0 and len(txt) > 50, "detail pane stayed empty"
+
+# View menu: expand / collapse all must work and change tree state
+app._expand_all()
+open_after_exp = sum(1 for i in walk_iids(app) if app.tree.item(i, "open"))
+app._collapse_all()
+open_after_col = sum(1 for i in walk_iids(app) if app.tree.item(i, "open"))
+parents = sum(1 for i in walk_iids(app) if app.tree.get_children(i))
+print("expandable nodes:", parents, "open after expand:", open_after_exp,
+      "open after collapse:", open_after_col)
+assert open_after_exp == parents and open_after_col == 0
 app.root.destroy()
 print("GUI SMOKE OK")
