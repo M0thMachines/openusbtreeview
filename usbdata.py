@@ -11,9 +11,10 @@ import re
 import sys
 import time
 import glob
+import itertools
 import ctypes
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 
 # ---------------------------------------------------------------------------
 # static USB knowledge
@@ -696,6 +697,23 @@ def mounts_for(blocks):
 # ---------------------------------------------------------------------------
 # node model
 # ---------------------------------------------------------------------------
+def _reg_lines(reg):
+    """Flatten interesting Enum registry values for the 'registry equivalent'
+    dump (Windows counterpart of the sysfs attribute dump)."""
+    out = []
+    vals = reg.get("values") or {}
+    for k in ("DeviceDesc", "FriendlyName", "Class", "Service", "ClassGUID",
+              "Capabilities", "HardwareID", "CompatibleIDs", "Driver"):
+        v = vals.get(k)
+        if isinstance(v, (list, tuple)):
+            v = ", ".join(str(x) for x in v)
+        if v:
+            out.append("%s = %s" % (k, v))
+    if reg.get("container"):
+        out.append("ContainerID = %s" % reg["container"])
+    return out
+
+
 class UsbNode:
     def __init__(self, kind, key):
         self.kind = kind            # host | roothub | device | intf
@@ -706,6 +724,8 @@ class UsbNode:
         self.speed = None
         self.desc = None            # device descriptor dict (libusb or sysfs)
         self.ifs = []               # sysfs interface dicts
+        self.win = {}               # Windows integration extras (winusb.py)
+        self.instance = ""          # Windows PnP device instance id
         self.children = []
         self.parent = None
         self.raw_cfgs = {}          # cfgval -> raw bytes
@@ -1010,6 +1030,24 @@ class UsbNode:
         m = mounts_for(kids.get("block", []))
         if m:
             L.append(field("Mounts", "; ".join(m)))
+        w = getattr(self, "win", None)
+        if w:
+            L.append("")
+            L.append("Windows device integration:")
+            L.append(field("Device instance", self.instance or "-"))
+            if w.get("service"):
+                L.append(field("Driver service", w["service"]))
+            if w.get("container"):
+                L.append(field("Container ID", w["container"]))
+            if w.get("drives"):
+                L.append(field("Drive letters", ", ".join(sorted(w["drives"]))))
+            if w.get("kids"):
+                L.append(field("PnP child devices", "; ".join(w["kids"])))
+            if verbosity >= 2 and w.get("reg"):
+                L.append("")
+                L.append("Registry values (HKLM\\SYSTEM\\CurrentControlSet\\Enum):")
+                for r in w["reg"]:
+                    L.append("  " + r)
         if verbosity >= 2 and self.sysdir:
             attrs = all_sysfs_attrs(self.sysdir)
             if attrs:
@@ -1088,11 +1126,13 @@ class UsbNode:
 class Scanner:
     def __init__(self):
         self.usb = LibUsb()
-        self.rooted = (os.geteuid() == 0)
+        self.rooted = (getattr(os, "geteuid", lambda: 1)() == 0)
         self.libusb_probe = None    # result of open() probe
 
     # main ------------------------------------------------------------------
     def scan(self, prev_keys=None):
+        if os.name == "nt":
+            return self._scan_windows(prev_keys)
         t0 = time.time()
         stats = {}
         # --- sysfs usb devices
@@ -1344,6 +1384,194 @@ class Scanner:
             })
         return ifs
 
+    # ---- Windows native backend (winusb.py, x64 + ARM64) ------------------
+    def _scan_windows(self, prev_keys=None):
+        import winusb
+        t0 = time.time()
+        roots = []
+        devn = itertools.count(2)
+        try:
+            drives = winusb.drive_map()
+        except Exception:
+            drives = {}
+        try:
+            kids_map = winusb.children_map()
+        except Exception:
+            kids_map = {}
+        desc_ok = False
+        ctrl_nodes = []
+        for bi, (hpath, hinst) in enumerate(winusb.host_controller_interfaces(), 1):
+            hreg = winusb.enum_info(hinst) if hinst else {}
+            host = UsbNode("host", "hcd:" + (hinst or str(bi)))
+            host.instance = hinst
+            host.sys = {"busnum": bi,
+                        "driver": hreg.get("service") or "usbhost",
+                        "product": hreg.get("desc") or "USB Host Controller",
+                        "state": "connected"}
+            host.win = {"driverkey": hinst, "service": hreg.get("service"),
+                        "reg": _reg_lines(hreg)}
+            roots.append(host)
+            ctrl_nodes.append(((hinst or "").upper(), host, bi))
+        # Windows 8+/11: the HCD interface is owned by pcihub.sys and rejects
+        # hub IOCTLs; root hubs live on their own hub-class interfaces and are
+        # linked to their controller through the PnP parent (CM_Get_Parent).
+        try:
+            devs = winusb.usb_devnodes()
+        except Exception:
+            devs = {}
+        for hpath, hinst in winusb.hub_interfaces():
+            if not hinst:
+                continue
+            par = winusb.parent_instance(devs, hinst)
+            for cu, host, busnum in ctrl_nodes:
+                if cu and par == cu:
+                    rreg = winusb.enum_info(hinst)
+                    rh = UsbNode("roothub", hpath)
+                    rh.instance = hinst
+                    rh.sys = {"busnum": busnum, "devnum": 1, "speed": "480",
+                              "driver": rreg.get("service") or "usbhub",
+                              "state": "connected"}
+                    rh.win = {"driverkey": hinst,
+                              "service": rreg.get("service"),
+                              "reg": _reg_lines(rreg)}
+                    host.children.append(rh)
+                    desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
+                                              drives, kids_map)
+                    break
+        all_nodes = []
+
+        def collect(ns):
+            for n in ns:
+                all_nodes.append(n)
+                collect(n.children)
+        collect(roots)
+        if prev_keys is not None:
+            for x in all_nodes:
+                if x.kind == "device":
+                    x.new = x.key not in prev_keys
+        stats = {
+            "buses": sum(1 for x in roots for c in x.children
+                         if c.kind == "roothub"),
+            "controllers": len([x for x in roots if x.kind == "host"]),
+            "devices": len([x for x in all_nodes if x.kind == "device"]),
+            "interfaces": sum(len(x.ifs) for x in all_nodes),
+            "access": ("full (Windows IOCTLs)" if desc_ok
+                       else "limited (node info only - run as Administrator)"),
+            "libusb": "winusb native backend (SetupAPI + hub IOCTLs)",
+            "ms": int((time.time() - t0) * 1000),
+        }
+        if not desc_ok:
+            for n in all_nodes:
+                if n.kind == "device" and not n.devdesc_raw:
+                    n.access_note = ("raw descriptor access denied - "
+                                     "run openusbtreeview as Administrator")
+        return roots, stats
+
+    def _win_walk(self, parent, hub_path, bus, chain, devn, drives, kids_map):
+        """Walk one hub's ports; returns True if any raw descriptor read OK."""
+        import winusb
+        info = winusb.hub_port_count(hub_path)
+        if not info:
+            return False
+        ports = info[0]
+        ok_any = False
+        for p in range(1, ports + 1):
+            pi = winusb.port_info(hub_path, p)
+            if not pi:
+                continue
+            if not pi.get("connected"):
+                # empty port: no device node (matches the Linux view)
+                continue
+            devpath = "%d-%s" % (bus, chain + str(p))
+            inst = pi.get("driverkey") or devpath
+            reg = winusb.enum_info(inst)
+            node = UsbNode("device", inst)
+            node.instance = inst
+            node.sys = {
+                "busnum": bus, "devnum": next(devn),
+                "speed": pi.get("speed") or "",
+                "devpath": devpath,
+                "idVendor": pi.get("vid"), "idProduct": pi.get("pid"),
+                "bConfigurationValue": str(pi.get("currentConfig") or ""),
+                "state": "connected", "driver": reg.get("service"),
+                "connect_type": "permanent",
+            }
+            node.win = {"driverkey": inst, "service": reg.get("service"),
+                        "container": reg.get("container"),
+                        "drives": drives.get(inst.upper(), set()),
+                        "reg": _reg_lines(reg)}
+            kk = kids_map.get(inst.upper(), [])
+            if kk:
+                node.win["kids"] = sorted({(k[1].get("desc") or k[0]) for k in kk})
+            parent.children.append(node)
+            dd = winusb.get_descriptor(hub_path, p, 1, 0, 0, 18)
+            if dd and len(dd) >= 18 and dd[0] == 18:
+                ok_any = True
+                node.devdesc_raw = dd
+                node.desc = {
+                    "bcdUSB": int.from_bytes(dd[2:4], "little"),
+                    "class": dd[4], "subclass": dd[5], "protocol": dd[6],
+                    "mps0": dd[7],
+                    "vid": int.from_bytes(dd[8:10], "little"),
+                    "pid": int.from_bytes(dd[10:12], "little"),
+                    "bcdDevice": int.from_bytes(dd[12:14], "little"),
+                    "iManufacturer": dd[14], "iProduct": dd[15],
+                    "iSerial": dd[16], "bNumConfigurations": dd[17]}
+                langs = winusb.get_langids(hub_path, p)
+                lang = langs[0] if langs else 0x0409
+                for idx in range(1, 9):
+                    s = winusb.get_string(hub_path, p, idx, lang)
+                    if s:
+                        node.strings[idx] = s
+                node.sys["manufacturer"] = node.strings.get(
+                    node.desc["iManufacturer"])
+                node.sys["product"] = node.strings.get(node.desc["iProduct"])
+                node.sys["serial"] = node.strings.get(node.desc["iSerial"])
+                for ci in range(min(node.desc["bNumConfigurations"] or 1, 4)):
+                    raw = winusb.get_config_full(hub_path, p, ci)
+                    if raw:
+                        try:
+                            cv = raw[5] or (ci + 1)   # bConfigurationValue
+                        except Exception:
+                            cv = ci + 1
+                        node.raw_cfgs[cv] = raw
+                bos = winusb.get_bos(hub_path, p)
+                if bos:
+                    node.bos_raw = bos
+                seen = set()
+                for raw in node.raw_cfgs.values():
+                    for t, d in walk_config(raw):
+                        if t == 4 and len(d) >= 9 and d[1] == 0:
+                            num = d[0]
+                            if (num, 0) in seen:
+                                continue
+                            seen.add((num, 0))
+                            sreg = winusb.enum_info(inst + "&MI_%02d" % num)
+                            node.ifs.append({
+                                "name": "%s:%02d.%02d" % (devpath, num, 0),
+                                "number": "%02d" % num,
+                                "class": "%02x" % d[5],
+                                "subclass": "%02x" % d[6],
+                                "protocol": "%02x" % d[7],
+                                "driver": sreg.get("service"),
+                                "modalias": None})
+            elif node.instance:
+                # no descriptor access but composite children may still show
+                for mi in range(4):
+                    sreg = winusb.enum_info(inst + "&MI_%02d" % mi)
+                    if not sreg:
+                        break
+                    node.ifs.append({
+                        "name": "%s:%02d.%02d" % (devpath, mi, 0),
+                        "number": "%02d" % mi, "class": "??", "subclass": "??",
+                        "protocol": "??", "driver": sreg.get("service"),
+                        "modalias": None})
+            if pi.get("child_hub"):
+                ok_any |= self._win_walk(node, pi["child_hub"], bus,
+                                         chain + str(p) + ".", devn, drives,
+                                         kids_map)
+        return ok_any
+
     # device operations -----------------------------------------------------
     def open_by_addr(self, bus, addr):
         arr, n = self.usb.device_list()
@@ -1364,6 +1592,9 @@ class Scanner:
                 self.usb.free_device_list(arr, 1)
 
     def reset_device(self, bus, addr):
+        if os.name == "nt":
+            raise IOError("USB reset is not exposed on Windows - use "
+                          "Safely remove / Re-attach instead")
         h = self.open_by_addr(bus, addr)
         try:
             r = self.usb.reset_device(h)
@@ -1398,6 +1629,14 @@ class Scanner:
     def unbind_node(self, node):
         """Safely-remove equivalent: unbind all kernel drivers (needs root).
         Returns (message, pairs) — pairs can be fed back to bind_node."""
+        if os.name == "nt":
+            import winusb
+            if not node.instance:
+                raise FileNotFoundError("no device instance for %s" % node.key)
+            msg = winusb.property_change(node.instance, start=False)
+            if "failed" in msg:
+                raise IOError(msg)
+            return msg, [("win", node.instance)]
         pairs = self._driver_links(node)
         if not pairs:
             raise FileNotFoundError("no bound driver under %s" % node.sysdir)
@@ -1413,6 +1652,14 @@ class Scanner:
 
     def bind_node(self, node, pairs=None):
         """Re-attach drivers after unbind (needs root)."""
+        if os.name == "nt":
+            import winusb
+            if not node.instance:
+                raise FileNotFoundError("no device instance for %s" % node.key)
+            msg = winusb.property_change(node.instance, start=True)
+            if "failed" in msg:
+                raise IOError(msg)
+            return msg
         if not pairs:
             pairs = self._driver_links(node)
         if not pairs:
