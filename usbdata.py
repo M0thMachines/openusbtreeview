@@ -14,7 +14,7 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.2"
+VERSION = "1.2.3"
 
 # set by the console path when stdout's encoding cannot carry the box-
 # drawing tree (e.g. cp1252 pipe): tree switches to pure ASCII connectors
@@ -1282,6 +1282,8 @@ class Scanner:
             "libusb": self.usb.err or "libusb-1.0 active",
             "ms": int((time.time() - t0) * 1000),
         }
+        stats.update(kind_counts(roots))
+        stats["child_devices"] = stats["interfaces"]
         return roots, stats
 
     def _probe_open(self, lbmap):
@@ -1509,6 +1511,22 @@ class Scanner:
             "libusb": "winusb native backend (SetupAPI + hub IOCTLs)",
             "ms": int((time.time() - t0) * 1000),
         }
+        stats.update(kind_counts(roots))
+        # child devices: recursive PnP devnode walk under every USB PDO
+        # (composite MI_xx functions, HID/USBSTOR sub-nodes, ...) - the
+        # same devnode count USBTreeView's status bar shows
+        seen = set()
+        stack = [n.instance.upper() for n in all_nodes
+                 if n.kind == "device" and n.instance]
+        stack = list(dict.fromkeys(stack))
+        while stack:
+            iu = stack.pop()
+            for kid in winusb.child_devnodes(iu):
+                ku = kid.upper()
+                if ku not in seen:
+                    seen.add(ku)
+                    stack.append(ku)
+        stats["child_devices"] = len(seen)
         if not desc_ok:
             for n in all_nodes:
                 if n.kind == "device" and not n.devdesc_raw:
@@ -1548,6 +1566,8 @@ class Scanner:
             reg = winusb.enum_info(inst)
             node = UsbNode("device", inst)
             node.instance = inst
+            if pi.get("is_hub"):
+                node.hub = True
             node.sys = {
                 "busnum": bus, "devnum": next(devn),
                 "speed": pi.get("speed") or "",
@@ -1840,6 +1860,38 @@ def _has_real_device(n):
     return False
 
 
+def kind_counts(roots):
+    """USBTreeView-style status-bar tallies from the model tree."""
+    hosts = rh = hubs = peri = 0
+
+    def hubish(n):
+        if getattr(n, "hub", False):
+            return True
+        cls = n.sys.get("bDeviceClass") or n.sys.get("class") or ""
+        try:
+            return int(str(cls), 16) == 0x09
+        except (TypeError, ValueError):
+            d = getattr(n, "desc", None) or {}
+            return d.get("class") == 0x09
+
+    def walk(ns):
+        nonlocal hosts, rh, hubs, peri
+        for n in ns:
+            if n.kind == "host":
+                hosts += 1
+            elif n.kind == "roothub":
+                rh += 1
+            elif n.kind == "device":
+                if hubish(n):
+                    hubs += 1
+                else:
+                    peri += 1
+            walk(n.children)
+    walk(roots)
+    return {"controllers2": hosts, "roothubs": rh, "hubs": hubs,
+            "peripherals": peri}
+
+
 def build_report(roots, stats, verbosity=1, filter_str=None, xml=False):
     import datetime
     import platform
@@ -1854,8 +1906,12 @@ def build_report(roots, stats, verbosity=1, filter_str=None, xml=False):
     L.append(field("Kernel", platform.release()))
     L.append(field("Date", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     L.append(field("Access", stats.get("access", "?") + "  (" + stats.get("libusb", "") + ")"))
-    L.append(field("Controllers / Buses / Devices", "%d / %d / %d" % (
-        stats.get("controllers", 0), stats.get("buses", 0), stats.get("devices", 0))))
+    L.append(field("Counts", "Host Controllers: %d   Root Hubs: %d   "
+                   "Standard Hubs: %d   Peripheral Devices: %d   "
+                   "Child Devices: %d" % (
+        stats.get("controllers", 0), stats.get("roothubs", 0),
+        stats.get("hubs", 0), stats.get("peripherals", 0),
+        stats.get("child_devices", 0))))
     L.append("")
     L.append("-" * 72)
     L.append("USB device tree")
@@ -1881,6 +1937,11 @@ def xml_report(roots, stats):
         "host": socket.gethostname(), "kernel": platform.release(),
         "date": datetime.datetime.now().isoformat(timespec="seconds"),
         "access": stats.get("access", ""),
+        "counts": "Host Controllers: %d   Root Hubs: %d   Standard Hubs: %d"
+                  "   Peripheral Devices: %d   Child Devices: %d" % (
+                      stats.get("controllers", 0), stats.get("roothubs", 0),
+                      stats.get("hubs", 0), stats.get("peripherals", 0),
+                      stats.get("child_devices", 0)),
     })
 
     def hexb(b):
@@ -2366,10 +2427,15 @@ def build_html(roots, stats, verbosity=1):
     parts.append("<div>openusbtreeview v%s &mdash; %s</div>"
                  % (VERSION, datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
     parts.append("<table>")
-    for k in ("Host", "Kernel", "Access", "Controllers", "Buses", "Devices", "Interfaces"):
-        v = {"Host": socket.gethostname(), "Kernel": platform.release()}.get(k)
-        if v is None:
-            v = stats.get(k.lower(), "")
+    for k, v in (("Host", socket.gethostname()),
+                 ("Kernel", platform.release()),
+                 ("Access", stats.get("access", "")),
+                 ("Host Controllers", stats.get("controllers", "")),
+                 ("Root Hubs", stats.get("roothubs", "")),
+                 ("Standard Hubs", stats.get("hubs", "")),
+                 ("Peripheral Devices", stats.get("peripherals", "")),
+                 ("Child Devices", stats.get("child_devices", "")),
+                 ("Interfaces", stats.get("interfaces", ""))):
         if v != "" and v is not None:
             parts.append("<tr><td>%s</td><td>%s</td></tr>" % (k, H.escape(str(v))))
     parts.append("</table>")
@@ -2456,7 +2522,8 @@ def parse_report_xml(path):
     out = ["=" * 68,
            "XML report: %s" % os.path.basename(path),
            "=" * 68]
-    for k in ("tool", "version", "host", "kernel", "date", "access"):
+    for k in ("tool", "version", "host", "kernel", "date", "access",
+              "counts"):
         if root.get(k):
             out.append(field(k, root.get(k)))
     stats = {"devices": 0, "controllers": 0, "configurations": 0,

@@ -446,8 +446,12 @@ class App(Gtk.Window if HAVE_GTK else object):
             if first is not None:
                 self._select_key(first.key)
         n_dev = stats.get("devices", 0)
-        self._say("%d devices, %d controllers, %d interfaces | refresh %d ms | access: %s"
-                  % (n_dev, stats.get("controllers", 0), stats.get("interfaces", 0),
+        self._say("Host Controllers: %d   Root Hubs: %d   Standard Hubs: %d   "
+                  "Peripheral Devices: %d   Child Devices: %d   |   "
+                  "refresh %d ms   access: %s"
+                  % (stats.get("controllers", 0), stats.get("roothubs", 0),
+                     stats.get("hubs", 0), stats.get("peripherals", 0),
+                     stats.get("child_devices", 0),
                      stats.get("ms", 0), stats.get("access", "?")))
 
     def _build_store(self):
@@ -1066,7 +1070,13 @@ class TkApp:
         for c in kids:
             if isinstance(c, UsbNode):
                 self._add(iid, c)
-        self.status.config(text="access: %s   %d ms" % (
+        self.status.config(text=
+            "Host Controllers: %d   Root Hubs: %d   Standard Hubs: %d   "
+            "Peripheral Devices: %d   Child Devices: %d   |   "
+            "access: %s   %d ms" % (
+            self.stats.get("controllers", 0), self.stats.get("roothubs", 0),
+            self.stats.get("hubs", 0), self.stats.get("peripherals", 0),
+            self.stats.get("child_devices", 0),
             self.stats.get("access", "?"), self.stats.get("ms", 0)))
 
     def _sel(self):

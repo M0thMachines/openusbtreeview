@@ -40,6 +40,13 @@ print("expandable nodes:", parents, "open after expand:", open_after_exp,
 assert open_after_exp == parents and open_after_col == 0
 
 # elevation menu must be offered on Windows (Restart 'As Administrator')
+# status bar must carry the full USBTreeView-style tally
+st = str(app.status.cget("text"))
+print("status:", st)
+for want in ("Host Controllers:", "Root Hubs:", "Standard Hubs:",
+             "Peripheral Devices:", "Child Devices:"):
+    assert want in st, "status bar missing " + want
+
 if sys.platform.startswith("win"):
     import winusb
     fm = app._filemenu

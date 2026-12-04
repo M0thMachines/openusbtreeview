@@ -400,6 +400,42 @@ def parent_instance(devinst_map, instance_id):
     return buf.value.upper()
 
 
+def child_devnodes(instance_id):
+    """Immediate PnP child devnodes of an instance id (CfgMgr32
+    CM_Get_Child/CM_Get_Sibling - the same devnode walk USBTreeView's
+    status bar counts use). The registry DEVPKEY parent property is
+    stored as a binary blob and cannot back this reliably."""
+    cfgmgr32.CM_Locate_DevNodeW.restype = wt.DWORD
+    cfgmgr32.CM_Locate_DevNodeW.argtypes = [ctypes.POINTER(wt.DWORD),
+                                            wt.LPWSTR, wt.DWORD]
+    dev = wt.DWORD(0)
+    buf = ctypes.create_unicode_buffer(instance_id)
+    if cfgmgr32.CM_Locate_DevNodeW(ctypes.byref(dev), buf, 0) != 0:
+        return []
+    cfgmgr32.CM_Get_Child.restype = wt.DWORD
+    cfgmgr32.CM_Get_Child.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD,
+                                      wt.DWORD]
+    cfgmgr32.CM_Get_Sibling.restype = wt.DWORD
+    cfgmgr32.CM_Get_Sibling.argtypes = [ctypes.POINTER(wt.DWORD), wt.DWORD,
+                                        wt.DWORD]
+    cfgmgr32.CM_Get_Device_IDW.restype = wt.DWORD
+    cfgmgr32.CM_Get_Device_IDW.argtypes = [wt.DWORD, wt.LPWSTR, wt.DWORD,
+                                           wt.DWORD]
+    out = []
+    kid = wt.DWORD(0)
+    if cfgmgr32.CM_Get_Child(ctypes.byref(kid), dev, 0) != 0:
+        return out
+    while True:
+        ib = ctypes.create_unicode_buffer(512)
+        if cfgmgr32.CM_Get_Device_IDW(kid.value, ib, 512, 0) == 0:
+            out.append(ib.value)
+        nxt = wt.DWORD(0)
+        if cfgmgr32.CM_Get_Sibling(ctypes.byref(nxt), kid, 0) != 0:
+            break
+        kid = nxt
+    return out
+
+
 # ---------------------------------------------------------------- registry extras
 _ENUM = r"SYSTEM\CurrentControlSet\Enum"
 DEVPKEY_PARENT = "{ddf9ac66-101f-4266-9594-7d758402422a}"
@@ -806,12 +842,16 @@ def port_info(hub_path, port):
         d["iSerial"] = dd[16]
         d["bNumConfigurations"] = dd[17]
         d["currentConfig"] = r[22]
-        # Speed UCHAR @26, DeviceIsHub UCHAR @27. ConnectionStatus offset
-        # varies with the hub driver's struct packing, so connection state
-        # is derived from the embedded descriptor (all-zero => no device).
-        speed = r[26]
+        # Speed/DeviceIsHub field offsets vary by hub driver: on xHCI the
+        # packed response puts Speed @26 / DeviceIsHub @27, but EHCI root
+        # hubs return a longer response with one extra field inserted
+        # (Speed @25). Never trust a fixed is_hub offset: hub-ness comes
+        # from the embedded descriptor class (0x09) and, failing that,
+        # the child-hub-name IOCTL which only succeeds for hubs.
+        off = 25 if len(r) > 40 else 26
+        speed = r[off]
         d["speed"] = {0: "1.5", 1: "12", 2: "480", 3: "5000", 4: "10000"}.get(speed, "")
-        d["is_hub"] = bool(r[27])
+        d["is_hub"] = d["class"] == 0x09
         d["connected"] = dd[0] == 0x12 and (d["vid"] or d["pid"])
         # driver key name. USB_NODE_CONNECTION_DRIVERKEY_NAME is
         # {ULONG ConnectionIndex; ULONG Length; WCHAR Name[]}: Length lives at
@@ -822,19 +862,24 @@ def port_info(hub_path, port):
         if r2 and len(r2) >= 8:
             ln = int.from_bytes(r2[4:8], "little")
             d["driverkey"] = _utf16(r2, 8, ln)
-        # child hub symbolic name (if hub) - same header layout
+        # child hub symbolic name (if hub) - same header layout. This IOCTL
+        # only succeeds for hub connections, so it is the most reliable
+        # hub-ness signal; OR it into the _EX DeviceIsHub byte.
         r3 = _dio(h, IOCTL_GET_NODE_CONNECTION_NAME,
                   struct.pack("<I", port), 8 + 512 * 2)
         if r3 and len(r3) >= 8:
             ln = int.from_bytes(r3[4:8], "little")
             d["child_hub"] = _utf16(r3, 8, ln)
-        # attributes: bit0 = is hub (only trust the ioctl when it succeeds;
-        # the field from _EX at r[27] is already correct)
+            if d["child_hub"]:
+                d["is_hub"] = True
+        # attributes: informational only. bit0 is NOT a hub flag (drivers
+        # set it for hard-wired/always-on ports - QEMU EHCI does, which
+        # previously miscounted plain devices as hubs); bit 0x10 is kept
+        # as a removal hint.
         r4 = _dio(h, IOCTL_GET_NODE_CONNECTION_ATTRIBUTES,
                   struct.pack("<I", port), 8)
-        if r4 and len(r4) >= 8 and int.from_bytes(r4[4:8], "little"):
+        if r4 and len(r4) >= 8:
             attrs = int.from_bytes(r4[4:8], "little")
-            d["is_hub"] = bool(attrs & 0x1)
             d["removal_ok"] = bool(attrs & 0x10)
         return d
     finally:

@@ -3,6 +3,27 @@
 All notable changes to openusbtreeview (Linux + Windows), newest release
 first. GitHub Release notes mirror the matching entry below.
 
+## [v1.2.3] — 2026-12-04 — USBTreeView-style status bar
+
+### Added
+- **Status bar tally parity** (both GUIs, and the text/HTML/XML report
+  headers): `Host Controllers: N   Root Hubs: N   Standard Hubs: N   `
+  `Peripheral Devices: N   Child Devices: N`, same layout as USBTreeView.
+  - Standard Hubs = external/class-09 hub devices; Root Hubs counted
+    separately.
+  - Child Devices counts the full recursive PnP devnode subtree under
+    every USB device (composite `MI_xx` functions, HID/usbstor/... sub
+    nodes) — this is what USBTreeView's "Child Devices" number means;
+    on Linux it maps to the interface count.
+
+### Fixed
+- EHCI root hubs no longer misclassify plain devices as hubs: the
+  attributes-IOCTL bit0 override and the fixed `_EX` DeviceIsHub offset
+  are gone (EHCI returns a longer response with shifted fields).
+  Hub-ness now comes from the embedded device descriptor class (0x09)
+  and the child-hub-name IOCTL, which is layout-independent.
+  Device speed offset is chosen by response length (xHCI vs EHCI).
+
 ## [v1.2.2] — 2026-12-04 — elevation UX
 
 ### Added
