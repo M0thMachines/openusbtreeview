@@ -1023,6 +1023,12 @@ class TkApp:
         mark = {"host": "\u25a4", "roothub": "\u25ce", "device": "\u25cf",
                 "intf": "\u25aa"}.get(node.kind, "?")
         iid = "%s|%s" % (parent_iid, node.key)
+        if self.tree.exists(iid):
+            # keys are normally unique, but never let a collision crash the tree
+            k = 2
+            while self.tree.exists("%s#%d" % (iid, k)):
+                k += 1
+            iid = "%s#%d" % (iid, k)
         self.tree.insert(parent_iid, tk.END, iid=iid, text="%s %s" % (mark, node.label()))
         self.nodes[iid] = node
         kids = list(node.children) + list(node.ifs) if node.kind == "device" \

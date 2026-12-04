@@ -23,6 +23,16 @@ first. GitHub Release notes mirror the matching entry below.
   (*Install & run (Windows x64 / ARM64)*).
 
 ### Fixed
+- **Tk GUI startup crash** on Windows (`wrap=tk.none` → `wrap="none"`).
+- **Treeview "Item already exists" crash on xHCI/USB3 hosts**: the
+  driver-key and child-hub name IOCTLs (`USB_NODE_CONNECTION_DRIVERKEY_NAME`
+  / `USB_NODE_CONNECTION_NAME`) carry their length at offset 4 and the
+  string at offset 8; the names were sliced from the header, yielding
+  one-character garbage keys. Driver keys are class-install paths
+  (`{class-guid}\NNNN`), now mapped to real PnP instances through the
+  `Enum\USB\…\Driver` registry value, so node keys are genuine
+  `USB\VID_…&PID_…\serial` ids and registry info (service, name) appears.
+- Tk tree now also defends against duplicate node ids instead of crashing.
 - Empty hub ports no longer render phantom "(not configured)" nodes.
 - Configuration heading value on Windows (`bConfigurationValue`, not
   `wTotalLength`).

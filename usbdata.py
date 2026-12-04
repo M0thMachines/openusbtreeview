@@ -1419,6 +1419,10 @@ class Scanner:
             devs = winusb.usb_devnodes()
         except Exception:
             devs = {}
+        try:
+            drvmap = winusb.driverkey_map()
+        except Exception:
+            drvmap = {}
         for hpath, hinst in winusb.hub_interfaces():
             if not hinst:
                 continue
@@ -1436,7 +1440,7 @@ class Scanner:
                               "reg": _reg_lines(rreg)}
                     host.children.append(rh)
                     desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
-                                              drives, kids_map)
+                                              drives, kids_map, drvmap)
                     break
         all_nodes = []
 
@@ -1467,9 +1471,11 @@ class Scanner:
                                      "run openusbtreeview as Administrator")
         return roots, stats
 
-    def _win_walk(self, parent, hub_path, bus, chain, devn, drives, kids_map):
+    def _win_walk(self, parent, hub_path, bus, chain, devn, drives, kids_map,
+                  drvmap=None):
         """Walk one hub's ports; returns True if any raw descriptor read OK."""
         import winusb
+        drvmap = drvmap or {}
         info = winusb.hub_port_count(hub_path)
         if not info:
             return False
@@ -1483,7 +1489,11 @@ class Scanner:
                 # empty port: no device node (matches the Linux view)
                 continue
             devpath = "%d-%s" % (bus, chain + str(p))
-            inst = pi.get("driverkey") or devpath
+            # driverkey is the class-install registry path; translate it to
+            # the real PnP instance (USB\VID...&PID...\serial) for registry
+            # lookups and unique node keys.
+            drvkey = pi.get("driverkey") or ""
+            inst = drvmap.get(drvkey.upper()) or devpath
             reg = winusb.enum_info(inst)
             node = UsbNode("device", inst)
             node.instance = inst
@@ -1496,7 +1506,7 @@ class Scanner:
                 "state": "connected", "driver": reg.get("service"),
                 "connect_type": "permanent",
             }
-            node.win = {"driverkey": inst, "service": reg.get("service"),
+            node.win = {"driverkey": drvkey or inst, "service": reg.get("service"),
                         "container": reg.get("container"),
                         "drives": drives.get(inst.upper(), set()),
                         "reg": _reg_lines(reg)}
@@ -1569,7 +1579,7 @@ class Scanner:
             if pi.get("child_hub"):
                 ok_any |= self._win_walk(node, pi["child_hub"], bus,
                                          chain + str(p) + ".", devn, drives,
-                                         kids_map)
+                                         kids_map, drvmap)
         return ok_any
 
     # device operations -----------------------------------------------------

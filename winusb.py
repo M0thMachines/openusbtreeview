@@ -287,6 +287,68 @@ def usb_devnodes():
     return out
 
 
+SPDRP_DRIVER = 3
+
+
+def driverkey_map():
+    """class-install driver key (UPPER) -> PnP instance id (UPPER).
+
+    GET_NODE_CONNECTION_DRIVERKEY_NAME returns a class-install key path
+    (``{class-guid}\\NNNN``, relative), not the device instance. Map it back
+    by walking the registry directly: every subkey pair under
+    ``Enum\\USB\\<class>\\<instance>`` is a USB instance, and its ``Driver``
+    value names the class key. Indexed by full path and by the tail after
+    ``Control\\Class\\`` so the relative driver key matches too.
+    (SetupAPI SPDRP_DRIVER returns ERROR_INVALID_DATA and CM_Get_Device_
+    IDListW is not exported on all builds - avoid both.)
+    """
+    out = {}
+    root = _reg_open(_ENUM + "\\USB")
+    if not root:
+        return out
+    try:
+        ci = 0
+        while True:
+            try:
+                cls = winreg.EnumKey(root, ci)
+            except OSError:
+                break
+            ci += 1
+            ck = _reg_open(_ENUM + "\\USB\\" + cls)
+            if not ck:
+                continue
+            try:
+                ii = 0
+                while True:
+                    try:
+                        sub = winreg.EnumKey(ck, ii)
+                    except OSError:
+                        break
+                    ii += 1
+                    inst = cls + "\\" + sub
+                    full = ("USB\\" + inst).upper()
+                    k = _reg_open(_ENUM + "\\USB\\" + inst)
+                    if not k:
+                        continue
+                    try:
+                        drv = winreg.QueryValueEx(k, "Driver")[0]
+                    except OSError:
+                        drv = ""
+                    winreg.CloseKey(k)
+                    drv = drv.upper()
+                    if not drv:
+                        continue
+                    out[drv] = full
+                    j = drv.find("CONTROL\\CLASS\\")
+                    if j >= 0:
+                        out[drv[j + 14:]] = full
+            finally:
+                winreg.CloseKey(ck)
+    finally:
+        winreg.CloseKey(root)
+    return out
+
+
 def parent_instance(devinst_map, instance_id):
     """Walk one level up the PnP device tree via CM_Get_Parent.
     Returns the parent's UPPER instance id, or ''."""
@@ -706,18 +768,21 @@ def port_info(hub_path, port):
         d["speed"] = {0: "1.5", 1: "12", 2: "480", 3: "5000", 4: "10000"}.get(speed, "")
         d["is_hub"] = bool(r[27])
         d["connected"] = dd[0] == 0x12 and (d["vid"] or d["pid"])
-        # driver key name
+        # driver key name. USB_NODE_CONNECTION_DRIVERKEY_NAME is
+        # {ULONG ConnectionIndex; ULONG Length; WCHAR Name[]}: Length lives at
+        # offset 4 and the name at offset 8 (reading Length from 0 yields the
+        # echoed port number and corrupts the name).
         r2 = _dio(h, IOCTL_GET_NODE_CONNECTION_DRIVERKEY_NAME,
-                  struct.pack("<I", port), 4 + 512 * 2)
-        if r2 and len(r2) > 8:
-            ln = int.from_bytes(r2[0:4], "little")
-            d["driverkey"] = _utf16(r2, 4, ln)
-        # child hub symbolic name (if hub)
+                  struct.pack("<I", port), 8 + 512 * 2)
+        if r2 and len(r2) >= 8:
+            ln = int.from_bytes(r2[4:8], "little")
+            d["driverkey"] = _utf16(r2, 8, ln)
+        # child hub symbolic name (if hub) - same header layout
         r3 = _dio(h, IOCTL_GET_NODE_CONNECTION_NAME,
-                  struct.pack("<I", port), 4 + 512 * 2)
-        if r3 and len(r3) > 8:
-            ln = int.from_bytes(r3[0:4], "little")
-            d["child_hub"] = _utf16(r3, 4, ln)
+                  struct.pack("<I", port), 8 + 512 * 2)
+        if r3 and len(r3) >= 8:
+            ln = int.from_bytes(r3[4:8], "little")
+            d["child_hub"] = _utf16(r3, 8, ln)
         # attributes: bit0 = is hub (only trust the ioctl when it succeeds;
         # the field from _EX at r[27] is already correct)
         r4 = _dio(h, IOCTL_GET_NODE_CONNECTION_ATTRIBUTES,
