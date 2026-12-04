@@ -997,7 +997,7 @@ class TkApp:
         self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         ty.pack(side=tk.RIGHT, fill=tk.Y)
         self.det = tk.Text(pw, bg=self.PANEL, fg=self.FG, insertbackground=self.FG,
-                           font=("Consolas", 10), wrap=tk.none, bd=0,
+                           font=("Consolas", 10), wrap="none", bd=0,
                            highlightthickness=0)
         pw.add(lf, weight=1)
         pw.add(self.det, weight=2)
