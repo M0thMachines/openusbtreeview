@@ -272,6 +272,55 @@ def path_from_instance(iface_path):
 GUID_USB_CLASS = GUID(0x36FC9E60, 0xC465, 0x11CF,
                       (0xB0, 0x6A, 0x05, 0x00, 0x48, 0x8E, 0xFC, 0x81))
 
+
+def _guid_eq(a, b):
+    return (a.Data1, a.Data2, a.Data3, bytes(a.Data4)) == \
+           (b.Data1, b.Data2, b.Data3, bytes(b.Data4))
+
+
+def usb_class_guids():
+    """GUIDs that actually carry the USB device setup *class* on this box.
+
+    The Control\\Class store is authoritative: some machines carry a
+    non-standard GUID for the USB class (seen in the field: class store key
+    {36fc9e60-c465-11cf-8056-444553540000} with Class=USB), and a hardcoded
+    GUID_DEVCLASS_USB SetupDi query then silently returns zero members.
+    Returns the standard GUID plus every store GUID whose Class value is
+    'USB'."""
+    import re as _re
+    guids = [GUID_USB_CLASS]
+    pat = _re.compile(r"^\{([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"
+                      r"-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})\}$")
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"SYSTEM\CurrentControlSet\Control\Class") as base:
+            i = 0
+            while True:
+                try:
+                    kn = winreg.EnumKey(base, i)
+                except OSError:
+                    break
+                i += 1
+                m = pat.match(kn)
+                if not m:
+                    continue
+                try:
+                    with winreg.OpenKey(base, kn) as k:
+                        cls, _ = winreg.QueryValueEx(k, "Class")
+                except OSError:
+                    continue
+                if (cls or "").upper() != "USB":
+                    continue
+                h = m.group(1).replace("-", "")
+                g = GUID(int(h[0:8], 16), int(h[8:12], 16), int(h[12:16], 16),
+                         tuple(int(h[16 + j * 2:18 + j * 2], 16)
+                               for j in range(8)))
+                if not any(_guid_eq(g, x) for x in guids):
+                    guids.append(g)
+    except OSError:
+        pass
+    return guids
+
 cfgmgr32 = ctypes.windll.cfgmgr32
 
 
@@ -281,7 +330,11 @@ class SP_DEVINFO_DATA_USB(ctypes.Structure):
 
 
 def usb_devnodes():
-    """dict UPPER(instance_id) -> DevInst for every present USB-class devnode."""
+    """dict UPPER(instance_id) -> DevInst for every present USB-class devnode.
+
+    Queries every GUID the class store says is the USB class (see
+    usb_class_guids) so machines with a non-standard class GUID still
+    enumerate."""
     out = {}
     setupapi.SetupDiGetClassDevsW.restype = wt.HANDLE
     setupapi.SetupDiEnumDeviceInfo.restype = wt.BOOL
@@ -290,25 +343,27 @@ def usb_devnodes():
     cfgmgr32.CM_Get_Device_IDW.restype = wt.DWORD
     cfgmgr32.CM_Get_Device_IDW.argtypes = [wt.DWORD, wt.LPWSTR, wt.DWORD,
                                            wt.DWORD]
-    hset = setupapi.SetupDiGetClassDevsW(ctypes.byref(GUID_USB_CLASS), None,
-                                         None, DIGCF_PRESENT)
-    if not hset or hset == ctypes.c_void_p(-1).value:
-        return out
-    try:
-        i = 0
-        while True:
-            d = SP_DEVINFO_DATA_USB()
-            # x64 must use the *pointer-aligned* struct size (32), not
-            # ctypes.sizeof -- SetupAPI validates against 32 there too.
-            d.cbSize = 32 if struct.calcsize("P") == 8 else ctypes.sizeof(d)
-            if not setupapi.SetupDiEnumDeviceInfo(hset, i, ctypes.byref(d)):
-                break
-            i += 1
-            buf = ctypes.create_unicode_buffer(512)
-            if cfgmgr32.CM_Get_Device_IDW(d.DevInst, buf, 512, 0) == 0:
-                out[buf.value.upper()] = d.DevInst
-    finally:
-        setupapi.SetupDiDestroyDeviceInfoList(hset)
+    for guid in usb_class_guids():
+        hset = setupapi.SetupDiGetClassDevsW(ctypes.byref(guid), None,
+                                             None, DIGCF_PRESENT)
+        if not hset or hset == ctypes.c_void_p(-1).value:
+            continue
+        try:
+            i = 0
+            while True:
+                d = SP_DEVINFO_DATA_USB()
+                # x64 must use the *pointer-aligned* struct size (32), not
+                # ctypes.sizeof -- SetupAPI validates against 32 there too.
+                d.cbSize = 32 if struct.calcsize("P") == 8 else ctypes.sizeof(d)
+                if not setupapi.SetupDiEnumDeviceInfo(hset, i,
+                                                      ctypes.byref(d)):
+                    break
+                i += 1
+                buf = ctypes.create_unicode_buffer(512)
+                if cfgmgr32.CM_Get_Device_IDW(d.DevInst, buf, 512, 0) == 0:
+                    out[buf.value.upper()] = d.DevInst
+        finally:
+            setupapi.SetupDiDestroyDeviceInfoList(hset)
     return out
 
 

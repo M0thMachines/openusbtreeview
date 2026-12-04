@@ -14,7 +14,7 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 
 # set by the console path when stdout's encoding cannot carry the box-
 # drawing tree (e.g. cp1252 pipe): tree switches to pure ASCII connectors
@@ -1512,12 +1512,27 @@ class Scanner:
             "ms": int((time.time() - t0) * 1000),
         }
         stats.update(kind_counts(roots))
+        # host controllers: PCI devnodes that belong to the USB setup class
+        # (class-store GUIDs, see winusb.usb_class_guids) union the
+        # controllers the hub-IOCTL walk found - matches USBTreeView's
+        # "Host Controllers" even when a host router exposes no hub
+        # interface (e.g. Intel USB4 host routers).
+        members = winusb.usb_devnodes()
+        tree_hc = {n.instance.upper() for n in all_nodes
+                   if n.kind == "host" and n.instance}
+        pci_hc = {k for k in members if k.startswith("PCI\\")}
+        stats["controllers"] = len(pci_hc | tree_hc)
         # child devices: recursive PnP devnode walk under every USB PDO
         # (composite MI_xx functions, HID/USBSTOR sub-nodes, ...) - the
-        # same devnode count USBTreeView's status bar shows
+        # same devnode count USBTreeView's status bar shows. Seeded with
+        # every present class member so subtrees the hub-IOCTL scan cannot
+        # reach (USB4 root routers and the docks behind them) are counted.
         seen = set()
         stack = [n.instance.upper() for n in all_nodes
                  if n.kind == "device" and n.instance]
+        extra_pdo = {k for k in members
+                     if not k.startswith("PCI\\") and not k.startswith("USB\\")}
+        stack.extend(extra_pdo)
         stack = list(dict.fromkeys(stack))
         while stack:
             iu = stack.pop()
@@ -1526,7 +1541,7 @@ class Scanner:
                 if ku not in seen:
                     seen.add(ku)
                     stack.append(ku)
-        stats["child_devices"] = len(seen)
+        stats["child_devices"] = len(seen | extra_pdo)
         if not desc_ok:
             for n in all_nodes:
                 if n.kind == "device" and not n.devdesc_raw:

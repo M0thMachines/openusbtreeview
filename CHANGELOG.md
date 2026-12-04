@@ -3,6 +3,29 @@
 All notable changes to openusbtreeview (Linux + Windows), newest release
 first. GitHub Release notes mirror the matching entry below.
 
+## [v1.2.4] — 2026-12-04 — status-count parity with USBTreeView
+
+### Fixed
+- **Host Controllers undercount on machines with a non-standard USB
+  setup-class GUID.** The status bar previously counted only controllers
+  that expose a hub interface, so USB4 host routers (e.g. Intel
+  `VEN_8086&DEV_7EC2`, which carries the USB class but exposes no root
+  hub) were missed. Host Controllers is now a union of the tree's
+  controllers and every present `PCI\…` devnode in the USB setup class.
+- **Class-store GUID discovery.** Some systems (seen in the field) store
+  the USB device class under a non-standard ClassGUID such as
+  `{36fc9e60-c465-11cf-8056-444553540000}` (Class value "USB"), which
+  makes the hardcoded `GUID_DEVCLASS_USB` SetupDi query silently return
+  nothing. `winusb.usb_class_guids()` now harvests every
+  `Control\Class` GUID whose `Class` value is `USB` and queries them all.
+- **Child Devices now include subtrees the hub-IOCTL scan cannot reach**
+  (USB4 root routers and the docks behind them): the devnode walk is
+  seeded from every present non-PCI USB-class member and counts the
+  router PDOs themselves.
+- Verified: status bar now matches USBTreeView 4.5.3 exactly on an
+  ASUS/Intel USB4 desktop (3 / 2 / 1 / 3 / 21), with no regression on a
+  QEMU/KVM Windows VM (8 / 8 / 0 / 1 / 1).
+
 ## [v1.2.3] — 2026-12-04 — USBTreeView-style status bar
 
 ### Added
