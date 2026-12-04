@@ -3,6 +3,26 @@
 All notable changes to openusbtreeview (Linux + Windows), newest release
 first. GitHub Release notes mirror the matching entry below.
 
+## [v1.2.1] — 2026-12-04 — Windows topology fix
+
+### Fixed
+- **External hubs now nest under the device they plug into.** The child-hub
+  name from `IOCTL_USB_GET_NODE_CONNECTION_NAME` is a kernel-namespace
+  `\??\…` symbolic name that cannot be opened from user mode, so hub
+  recursion silently stopped at every external hub; those hubs were then
+  re-listed as stray top-level buses. Devices behind hubs (docks, front
+  panels, internal headers) now appear in the right branch, and root-hub
+  counts match the hardware again. Child hubs are now walked through their
+  hub-class device interface (matched by PnP instance, with the
+  `\??\…#{a5dcbf10…}` → `\\?\…#{f18a0e88…}` conversion as fallback).
+- **Unnamed devices get their Windows name.** When a device refuses string
+  descriptors (usually because a driver has already claimed it), the
+  display name falls back to the PnP registry `FriendlyName`/`DeviceDesc`
+  instead of showing `device [vid:pid]` or `(not configured)`.
+- Windows detail panes no longer print Linux-only fields: `Sysfs : None`
+  lines and the "root hub port status is not exposed by the kernel over
+  sysfs" note are gone on Windows.
+
 ## [v1.2.0] — 2026-12-04 — Windows x64
 
 ### Added

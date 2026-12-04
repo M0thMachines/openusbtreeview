@@ -735,6 +735,26 @@ def hub_port_count(hub_path):
         close_dev(h)
 
 
+def child_hub_path(name):
+    r"""Convert the "\??\usb#vid_..&pid_..#serial" symbolic hub name from
+    IOCTL_GET_NODE_CONNECTION_NAME into an openable \\?\...#{hub-guid}
+    device interface path (the raw \??\ form is kernel-namespace only)."""
+    if not name:
+        return None
+    n = name.strip()
+    for pfx in ("\\??\\", "\\?\\", "\\\\?\\"):
+        if n.lower().startswith(pfx.lower()):
+            n = n[len(pfx):]
+            break
+    if "}" in n:
+        # the connection name carries the {a5dcbf10..} winusb interface GUID;
+        # hub IOCTLs are serviced on the {f18a0e88..} hub interface instead
+        n = n[:n.rfind("#{")] + "#{f18a0e88-c30c-11d0-88-15-00a0c906bed8}"
+    else:
+        n = "%s#{f18a0e88-c30c-11d0-88-15-00a0c906bed8}" % n
+    return "\\\\?\\" + n
+
+
 def port_info(hub_path, port):
     """GET_NODE_CONNECTION_INFORMATION_EX for one port."""
     h = open_dev(hub_path)

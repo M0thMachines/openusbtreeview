@@ -14,7 +14,7 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 
 # ---------------------------------------------------------------------------
 # static USB knowledge
@@ -843,7 +843,8 @@ class UsbNode:
 
     def _detail_host(self, L):
         s = self.sys
-        L.append(field("Sysfs path", self.sysdir))
+        if self.sysdir:
+            L.append(field("Sysfs path", self.sysdir))
         L.append(field("PCI class", s.get("class")))
         L.append(field("PCI device", "%s:%s" % (s.get("vendor_hex"), s.get("device_hex"))))
         n = PCIIds.inst().name(s.get("vendor_hex_i", 0) if isinstance(s.get("vendor_hex_i"), int) else 0,
@@ -879,7 +880,7 @@ class UsbNode:
                                "12": "500 mA", "1.5": "500 mA"}.get(self.sys.get("speed"), "?"))))
         if self.access_note:
             L.append(field("Note", self.access_note))
-        if verbosity >= 1:
+        if verbosity >= 1 and os.name != "nt":
             L.append("")
             L.append("Root hub port status is not exposed by the kernel over sysfs;")
             L.append("hub port status is shown for real hubs only (requires root).")
@@ -1067,7 +1068,8 @@ class UsbNode:
         if self.kind == "device" or self.kind == "roothub":
             L.append(field("Bus / Device", "%03d / %03d" % (s.get("busnum", 0), s.get("devnum", 0))))
             L.append(field("Path", "usb%d / %s" % (s.get("busnum", 0), s.get("devpath", "0"))))
-            L.append(field("Sysfs", self.sysdir))
+            if self.sysdir:
+                L.append(field("Sysfs", self.sysdir))
             L.append(field("Speed", self.speed_str()))
             if vp:
                 L.append(field("USB ID", vp))
@@ -1423,9 +1425,16 @@ class Scanner:
             drvmap = winusb.driverkey_map()
         except Exception:
             drvmap = {}
-        for hpath, hinst in winusb.hub_interfaces():
-            if not hinst:
-                continue
+        # hub interfaces (root + external hubs), indexed by PnP instance so
+        # _win_walk can recurse into external hubs it discovers on a port.
+        hub_list = winusb.hub_interfaces()
+        hub_by_inst = {}
+        for hp, hi in hub_list:
+            if hi:
+                hub_by_inst[hi.upper()] = hp
+        visited = set()
+
+        def link_root(hpath, hinst):
             par = winusb.parent_instance(devs, hinst)
             for cu, host, busnum in ctrl_nodes:
                 if cu and par == cu:
@@ -1439,26 +1448,40 @@ class Scanner:
                               "service": rreg.get("service"),
                               "reg": _reg_lines(rreg)}
                     host.children.append(rh)
-                    desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
-                                              drives, kids_map, drvmap)
-                    break
-            else:
-                # PnP parent not among the controller interfaces (unusual
-                # filter drivers, virtual HC stacks): keep the hub and its
-                # subtree visible rather than silently dropping it.
-                rreg = winusb.enum_info(hinst)
-                rh = UsbNode("roothub", hpath)
-                rh.instance = hinst
-                busnum = len(roots) + 1
-                rh.sys = {"busnum": busnum, "devnum": 1, "speed": "480",
-                          "driver": rreg.get("service") or "usbhub",
-                          "state": "connected"}
-                rh.win = {"driverkey": hinst,
-                          "service": rreg.get("service"),
-                          "reg": _reg_lines(rreg)}
-                roots.append(rh)
-                desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
-                                          drives, kids_map, drvmap)
+                    visited.add(hpath)
+                    return self._win_walk(rh, hpath, busnum, "", devn,
+                                          drives, kids_map, drvmap,
+                                          hub_by_inst, visited)
+            return None
+
+        desc_ok = False
+        # pass 1: root hubs (parent = a controller interface). Walking them
+        # recursively visits every external hub below them.
+        for hpath, hinst in hub_list:
+            if hinst and hpath not in visited:
+                r = link_root(hpath, hinst)
+                if r is not None:
+                    desc_ok |= r
+        # pass 2: hub interfaces nothing reached (unusual filter drivers,
+        # virtual HC stacks): keep them visible as their own branch.
+        for hpath, hinst in hub_list:
+            if not hinst or hpath in visited:
+                continue
+            rreg = winusb.enum_info(hinst)
+            rh = UsbNode("roothub", hpath)
+            rh.instance = hinst
+            busnum = len(roots) + 1
+            rh.sys = {"busnum": busnum, "devnum": 1, "speed": "480",
+                      "driver": rreg.get("service") or "usbhub",
+                      "state": "connected"}
+            rh.win = {"driverkey": hinst,
+                      "service": rreg.get("service"),
+                      "reg": _reg_lines(rreg)}
+            roots.append(rh)
+            visited.add(hpath)
+            desc_ok |= self._win_walk(rh, hpath, busnum, "", devn,
+                                      drives, kids_map, drvmap,
+                                      hub_by_inst, visited)
         all_nodes = []
 
         def collect(ns):
@@ -1489,10 +1512,15 @@ class Scanner:
         return roots, stats
 
     def _win_walk(self, parent, hub_path, bus, chain, devn, drives, kids_map,
-                  drvmap=None):
-        """Walk one hub's ports; returns True if any raw descriptor read OK."""
+                  drvmap=None, hub_by_inst=None, visited=None):
+        """Enumerate ports of hub_path via hub IOCTLs, attaching devices.
+        Returns True when at least one descriptor read succeeded.
+        hub_by_inst maps PnP instance -> hub interface path so external hubs
+        found on a port are walked as children of that device node."""
         import winusb
         drvmap = drvmap or {}
+        hub_by_inst = hub_by_inst or {}
+        visited = visited if visited is not None else set()
         info = winusb.hub_port_count(hub_path)
         if not info:
             return False
@@ -1593,10 +1621,26 @@ class Scanner:
                         "number": "%02d" % mi, "class": "??", "subclass": "??",
                         "protocol": "??", "driver": sreg.get("service"),
                         "modalias": None})
-            if pi.get("child_hub"):
-                ok_any |= self._win_walk(node, pi["child_hub"], bus,
-                                         chain + str(p) + ".", devn, drives,
-                                         kids_map, drvmap)
+            if not node.sys.get("product"):
+                # string descriptors are commonly refused once a driver has
+                # claimed the device; fall back to the PnP registry name
+                # (FriendlyName/DeviceDesc), like USBTreeView does
+                node.sys["product"] = reg.get("desc") or reg.get("rawdesc")
+            if pi.get("is_hub") or pi.get("child_hub"):
+                # recurse into the child hub through its device interface.
+                # pi["child_hub"] is a kernel-namespace "\??\..." symbolic
+                # name that CreateFile cannot open from user mode, so prefer
+                # the enumerated hub interface for this device's PnP
+                # instance and fall back to converting the symbolic name.
+                cpath = hub_by_inst.get(inst.upper())
+                if not cpath:
+                    cpath = winusb.child_hub_path(pi.get("child_hub"))
+                if cpath and cpath not in visited:
+                    visited.add(cpath)
+                    ok_any |= self._win_walk(node, cpath, bus,
+                                             chain + str(p) + ".", devn,
+                                             drives, kids_map, drvmap,
+                                             hub_by_inst, visited)
         return ok_any
 
     # device operations -----------------------------------------------------
