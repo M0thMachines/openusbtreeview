@@ -48,12 +48,13 @@ python3 openusbtreeview.py
 ## Install & run (Windows x64 / ARM64)
 
 No installer and no third-party packages — the Windows backend is pure
-stdlib Python (`ctypes` → SetupAPI + USB hub IOCTLs). The only requirement
-is Python 3.9+ from python.org or `winget` (the `tkinter` module, needed
-only for the GUI, ships with it):
+stdlib Python (`ctypes` → SetupAPI + USB hub IOCTLs). The only requirements
+are Python 3.9+ and Git (both from `winget`; the `tkinter` module, needed
+only for the GUI, ships with Python):
 
 ```powershell
 winget install Python.Python.3.12
+winget install Git.Git
 git clone https://github.com/M0thMachines/openusbtreeview
 cd openusbtreeview
 
@@ -66,7 +67,7 @@ python openusbtreeview.py --from-xml report.xml         # read a saved report ba
 
 Or just download and unpack the latest release tarball/zip from the
 [releases page](https://github.com/M0thMachines/openusbtreeview/releases/latest)
-and run `python openusbtreeview.py` inside it.
+(no Git needed) and run `python openusbtreeview.py` inside it.
 
 Notes:
 
