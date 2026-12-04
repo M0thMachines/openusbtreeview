@@ -329,13 +329,15 @@ class SP_DEVINFO_DATA_USB(ctypes.Structure):
                 ("DevInst", wt.DWORD), ("Reserved", wt.DWORD)]
 
 
-def usb_devnodes():
-    """dict UPPER(instance_id) -> DevInst for every present USB-class devnode.
+def usb_devnodes(present_only=True):
+    """dict UPPER(instance_id) -> DevInst for USB-class devnodes.
 
     Queries every GUID the class store says is the USB class (see
     usb_class_guids) so machines with a non-standard class GUID still
-    enumerate."""
+    enumerate. present_only=False includes installed-but-not-present
+    (stale) members, which USBTreeView also shows and counts."""
     out = {}
+    flags = DIGCF_PRESENT if present_only else 0
     setupapi.SetupDiGetClassDevsW.restype = wt.HANDLE
     setupapi.SetupDiEnumDeviceInfo.restype = wt.BOOL
     setupapi.SetupDiEnumDeviceInfo.argtypes = [
@@ -345,7 +347,7 @@ def usb_devnodes():
                                            wt.DWORD]
     for guid in usb_class_guids():
         hset = setupapi.SetupDiGetClassDevsW(ctypes.byref(guid), None,
-                                             None, DIGCF_PRESENT)
+                                             None, flags)
         if not hset or hset == ctypes.c_void_p(-1).value:
             continue
         try:

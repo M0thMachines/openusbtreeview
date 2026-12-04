@@ -14,7 +14,7 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.4"
+VERSION = "1.2.5"
 
 # set by the console path when stdout's encoding cannot carry the box-
 # drawing tree (e.g. cp1252 pipe): tree switches to pure ASCII connectors
@@ -1520,7 +1520,10 @@ class Scanner:
         members = winusb.usb_devnodes()
         tree_hc = {n.instance.upper() for n in all_nodes
                    if n.kind == "host" and n.instance}
-        pci_hc = {k for k in members if k.startswith("PCI\\")}
+        # installed-but-not-present PCI controllers count too: USBTreeView
+        # shows stale devnodes (greyed) and includes them in its tally
+        pci_hc = {k for k in winusb.usb_devnodes(present_only=False)
+                  if k.startswith("PCI\\")}
         stats["controllers"] = len(pci_hc | tree_hc)
         # child devices: recursive PnP devnode walk under every USB PDO
         # (composite MI_xx functions, HID/USBSTOR sub-nodes, ...) - the
