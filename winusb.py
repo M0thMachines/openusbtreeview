@@ -14,6 +14,7 @@ descriptors (mirrors the Linux "limited (sysfs only)" mode).
 
 import ctypes
 import ctypes.wintypes as wt
+import os
 import struct
 import sys
 import winreg
@@ -23,6 +24,30 @@ IS_WIN = sys.platform.startswith("win")
 kernel32 = ctypes.windll.kernel32
 setupapi = ctypes.windll.setupapi
 shlwapi = ctypes.windll.shlwapi
+shell32 = ctypes.windll.shell32
+
+
+def is_admin():
+    """True when this process is elevated (Administrator)."""
+    try:
+        return bool(shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def relaunch_elevated(argv=None):
+    """Restart this process with the ShellExecute 'runas' verb (UAC prompt),
+    like USBTreeView's \"Restart 'As Administrator'\". Returns True on
+    success - the caller should exit; False if the user declined the
+    consent prompt or the shell refused."""
+    import subprocess
+    argv = list(sys.argv if argv is None else argv)
+    if argv:
+        argv[0] = os.path.abspath(argv[0])
+    shell32.ShellExecuteW.restype = ctypes.c_void_p
+    h = shell32.ShellExecuteW(None, "runas", sys.executable,
+                              subprocess.list2cmdline(argv), None, 1)
+    return (h or 0) > 32
 
 GENERIC_READ = 0x80000000
 GENERIC_WRITE = 0x40000000

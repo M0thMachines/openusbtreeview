@@ -3,6 +3,27 @@
 All notable changes to openusbtreeview (Linux + Windows), newest release
 first. GitHub Release notes mirror the matching entry below.
 
+## [v1.2.2] — 2026-12-04 — elevation UX
+
+### Added
+- **`Restart 'As Administrator'`** menu item (File menu, Windows) — same
+  workflow as USBTreeView: re-launches the app through the UAC consent
+  prompt and quits the un-elevated instance, so raw descriptors and root
+  hub port status come up with `Access : full (Windows IOCTLs)`.
+- **`--elevate`** CLI flag — restarts the current run elevated
+  (UAC `runas` on Windows, `sudo -E` on Linux). No-ops with a note when
+  already elevated.
+- Limited-access messages now name the fix: the header shows
+  `Access : limited (node info only - use menu "Restart 'As
+  Administrator'" or --elevate)` and devices say which menu to use.
+
+### Fixed
+- Console output no longer crashes on codepages that cannot carry the
+  tree glyphs (`UnicodeEncodeError: 'charmap' codec` on a cp1252 pipe /
+  redirected output): the tree falls back to ASCII connectors
+  (`+--`, `` `--``, `|`) and unknown characters print as `?` instead of
+  aborting. Report files (TXT/XML/HTML) are now written as UTF-8.
+
 ## [v1.2.1] — 2026-12-04 — Windows topology fix
 
 ### Fixed

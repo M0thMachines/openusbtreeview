@@ -14,7 +14,11 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.1"
+VERSION = "1.2.2"
+
+# set by the console path when stdout's encoding cannot carry the box-
+# drawing tree (e.g. cp1252 pipe): tree switches to pure ASCII connectors
+TREE_ASCII = False
 
 # ---------------------------------------------------------------------------
 # static USB knowledge
@@ -1500,15 +1504,17 @@ class Scanner:
             "devices": len([x for x in all_nodes if x.kind == "device"]),
             "interfaces": sum(len(x.ifs) for x in all_nodes),
             "access": ("full (Windows IOCTLs)" if desc_ok
-                       else "limited (node info only - run as Administrator)"),
+                       else "limited (node info only - use menu "
+                            "\"Restart 'As Administrator'\" or --elevate)"),
             "libusb": "winusb native backend (SetupAPI + hub IOCTLs)",
             "ms": int((time.time() - t0) * 1000),
         }
         if not desc_ok:
             for n in all_nodes:
                 if n.kind == "device" and not n.devdesc_raw:
-                    n.access_note = ("raw descriptor access denied - "
-                                     "run openusbtreeview as Administrator")
+                    n.access_note = ("raw descriptor access denied - use menu "
+                                     "\"Restart 'As Administrator'\" or "
+                                     "openusbtreeview --elevate")
         return roots, stats
 
     def _win_walk(self, parent, hub_path, bus, chain, devn, drives, kids_map,
@@ -1802,8 +1808,13 @@ def ascii_tree(roots, show_empty_hubs=True):
                 kids = []
         if not hasattr(n, "_line"):
             pass
-        conn = "└─ " if last else "├─ "
-        mark = {"host": "▤", "roothub": "◎", "device": "●", "intf": "▫"}[n.kind]
+        if TREE_ASCII:
+            conn = "`-- " if last else "+-- "
+            mark = {"host": "#", "roothub": "@", "device": "*",
+                    "intf": "o"}[n.kind]
+        else:
+            conn = "└─ " if last else "├─ "
+            mark = {"host": "▤", "roothub": "◎", "device": "●", "intf": "▫"}[n.kind]
         suffix = "  (REMOVED)" if n.ghost else ("  (NEW)" if n.new else "")
         susp = "  (suspended)" if (n.kind == "device" and n.suspended()) else ""
         L.append(prefix + conn + mark + " " + n.label() + susp + suffix)
@@ -1812,7 +1823,9 @@ def ascii_tree(roots, show_empty_hubs=True):
             kids = list(kids) + [i for i in n.ifs]
             kids = [k for k in n.children]  # interfaces shown only in detail for console tree
         for i, c in enumerate(kids):
-            walk(c, prefix + ("   " if last else "│  "), i == len(kids) - 1)
+            walk(c, prefix + ("   " if last
+                              else ("|  " if TREE_ASCII else "│  ")),
+                 i == len(kids) - 1)
 
     for i, r in enumerate(roots):
         walk(r, "", i == len(roots) - 1)

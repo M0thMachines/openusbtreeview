@@ -1,3 +1,4 @@
+import sys
 import tkinter as tk
 import openusbtreeview as m
 
@@ -37,5 +38,20 @@ parents = sum(1 for i in walk_iids(app) if app.tree.get_children(i))
 print("expandable nodes:", parents, "open after expand:", open_after_exp,
       "open after collapse:", open_after_col)
 assert open_after_exp == parents and open_after_col == 0
+
+# elevation menu must be offered on Windows (Restart 'As Administrator')
+if sys.platform.startswith("win"):
+    import winusb
+    fm = app._filemenu
+    labels = []
+    for j in range(fm.index("end") + 1):
+        try:
+            labels.append(str(fm.entrycget(j, "label")))
+        except tk.TclError:
+            pass  # separator
+    print("elevated now:", winusb.is_admin())
+    print("file menu:", labels)
+    assert any("Administrator" in l for l in labels), \
+        "elevation menu item missing"
 app.root.destroy()
 print("GUI SMOKE OK")

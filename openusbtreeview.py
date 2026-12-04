@@ -976,8 +976,12 @@ class TkApp:
         fm.add_command(label="Save HTML report", command=lambda: self._save("html"))
         fm.add_command(label="Save PDF report", command=lambda: self._save("pdf"))
         fm.add_separator()
+        if os.name == "nt":
+            fm.add_command(label="Restart 'As Administrator'",
+                           command=self._relaunch_admin)
         fm.add_command(label="Exit", command=self.root.destroy)
         mb.add_cascade(label="File", menu=fm)
+        self._filemenu = fm
         vm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
                      activebackground=self.ACCENT, activeforeground="#ffffff")
         vm.add_command(label="Expand All", accelerator="Ctrl++",
@@ -1138,6 +1142,21 @@ class TkApp:
             self.messagebox.showerror("Re-attach failed", str(e))
         self.refresh()
 
+    def _relaunch_admin(self):
+        import winusb
+        if winusb.is_admin():
+            self.messagebox.showinfo(
+                "openusbtreeview",
+                "Already running as Administrator - full IOCTL access active.")
+            return
+        if winusb.relaunch_elevated():
+            self.root.destroy()
+        else:
+            self.messagebox.showwarning(
+                "openusbtreeview",
+                "Elevation declined or failed; staying un-elevated "
+                "(limited access).")
+
     def _about(self):
         self.messagebox.showinfo(
             "About openusbtreeview",
@@ -1160,12 +1179,51 @@ def main():
                     help="read back a saved XML report and print it")
     ap.add_argument("--verbosity", type=int, default=1, choices=(0, 1, 2),
                     help="0=tree only, 1=standard, 2=extended (hex dumps)")
+    ap.add_argument("--elevate", action="store_true",
+                    help="restart this run with elevated rights "
+                         "(UAC on Windows, sudo on Linux) and exit")
     ap.add_argument("--version", action="version", version=VERSION)
     args = ap.parse_args()
+
+    if args.elevate:
+        if os.name == "nt":
+            import winusb
+            if winusb.is_admin():
+                print("already elevated - continuing normally")
+            elif winusb.relaunch_elevated():
+                print("restarted as Administrator (new window)")
+                return 0
+            else:
+                print("--elevate: UAC prompt declined or failed; "
+                      "nothing else changed", file=sys.stderr)
+                return 1
+        else:
+            if hasattr(os, "geteuid") and os.geteuid() == 0:
+                print("already running as root - continuing normally")
+            else:
+                import subprocess
+                try:
+                    return subprocess.call(["sudo", "-E"] + sys.argv)
+                except Exception as e:
+                    print("--elevate: could not run sudo (%s)" % e,
+                          file=sys.stderr)
+                    return 1
 
     if args.from_xml:
         print(parse_report_xml(args.from_xml))
         return 0
+
+    # console hardening: never crash on names the output codepage cannot
+    # carry; swap the tree to ASCII connectors when box-drawing won't encode
+    import usbdata as _ud
+    try:
+        sys.stdout.reconfigure(errors="replace")
+    except Exception:
+        pass
+    try:
+        "├─".encode(getattr(sys.stdout, "encoding", "") or "")
+    except Exception:
+        _ud.TREE_ASCII = True
 
     scanner = Scanner()
     if args.console or args.xml or args.html or args.pdf:
@@ -1173,18 +1231,18 @@ def main():
         wrote = False
         if args.out:
             rep = build_report(roots, stats, args.verbosity, xml=False)
-            with open(args.out, "w") as f:
+            with open(args.out, "w", encoding="utf-8") as f:
                 f.write(rep + "\n")
             print("written: %s" % args.out)
             wrote = True
         if args.xml:
             rep = build_report(roots, stats, args.verbosity, xml=True)
-            with open(args.xml, "w") as f:
+            with open(args.xml, "w", encoding="utf-8") as f:
                 f.write(rep + "\n")
             print("written: %s" % args.xml)
             wrote = True
         if args.html:
-            with open(args.html, "w") as f:
+            with open(args.html, "w", encoding="utf-8") as f:
                 f.write(build_html(roots, stats, args.verbosity))
             print("written: %s" % args.html)
             wrote = True
