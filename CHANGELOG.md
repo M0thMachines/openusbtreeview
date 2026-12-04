@@ -1,7 +1,31 @@
 # Changelog
 
-All notable changes to USB Device Tree Viewer (Linux), newest release first.
-GitHub Release notes mirror the matching entry below.
+All notable changes to openusbtreeview (Linux + Windows), newest release
+first. GitHub Release notes mirror the matching entry below.
+
+## [v1.2.0] — 2026-12-04 — Windows x64
+
+### Added
+- **Native Windows backend** (`winusb.py`, pure stdlib ctypes — SetupAPI +
+  real USB hub IOCTLs): the full tree with
+  `Access : full (Windows IOCTLs)`.
+  - Root hubs enumerated over their hub interfaces and linked to their
+    host controllers via PnP (`CM_Locate_DevNodeW` + `CM_Get_Parent`);
+    works on Windows 11 where `pcihub.sys` owns the HCD interfaces.
+  - Raw device/configuration/string descriptors through the parent hub
+    (`IOCTL_GET_DESCRIPTOR_FROM_NODE_CONNECTION`) — QEMU USB Tablet
+    decoded end-to-end on Windows 11 x64.
+  - Device names from the PnP registry, including `@usbport.inf` style
+    indirect strings.
+- **Tk GUI fallback** for Windows (any platform without GTK3): same tree,
+  detail panes, reports and `--from-xml` read-back.
+- Windows install/run instructions in the README
+  (*Install & run (Windows x64 / ARM64)*).
+
+### Fixed
+- Empty hub ports no longer render phantom "(not configured)" nodes.
+- Configuration heading value on Windows (`bConfigurationValue`, not
+  `wTotalLength`).
 
 ## [v1.1.0] — 2026-12-03 — x86-64 + ARM64
 

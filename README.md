@@ -1,21 +1,22 @@
-# openusbtreeview — USB Device Tree Viewer for Linux
+# openusbtreeview — USB Device Tree Viewer for Linux and Windows
 
 ![GUI](docs/screenshot-x86.png)
 
-An open-source, USBTreeView-style USB inspector for Linux: a tree of the whole
-USB topology (host controllers → root hubs → hubs → devices → interfaces) plus
-fully decoded descriptor details — GUI, console and machine-readable XML
-report modes.
+An open-source, USBTreeView-style USB inspector for Linux and Windows: a tree
+of the whole USB topology (host controllers → root hubs → hubs → devices →
+interfaces) plus fully decoded descriptor details — GUI, console and
+machine-readable XML report modes.
 
 Modeled on the concept of Uwe Sieber's USBTreeView for Windows; this is an
 independent reimplementation and is **not affiliated with or endorsed by**
 Uwe Sieber. "USBTreeView" is a name of his separate Windows tool.
 
 Pure Python 3 — **no compiled dependencies**, runs unmodified on **x86-64 and
-ARM64**. USB access is libusb-1.0 via `ctypes`; enumeration is kernel sysfs;
-GUI is GTK3 via PyGObject typelibs.
+ARM64**. On Linux, USB access is libusb-1.0 via `ctypes`, enumeration is
+kernel sysfs, GUI is GTK3 via PyGObject typelibs. On Windows, the backend is
+pure-stdlib `ctypes` over SetupAPI + USB hub IOCTLs and the GUI is Tk.
 
-**Latest release: [v1.1.0](https://github.com/M0thMachines/openusbtreeview/releases/latest)**
+**Latest release: [v1.2.0](https://github.com/M0thMachines/openusbtreeview/releases/latest)**
 · [source](https://github.com/M0thMachines/openusbtreeview) ·
 [changelog](CHANGELOG.md)
 
@@ -44,6 +45,40 @@ sudo apt install python3 python3-gi gir1.2-gtk-3.0 libusb-1.0-0
 python3 openusbtreeview.py
 ```
 
+## Install & run (Windows x64 / ARM64)
+
+No installer and no third-party packages — the Windows backend is pure
+stdlib Python (`ctypes` → SetupAPI + USB hub IOCTLs). The only requirement
+is Python 3.9+ from python.org or `winget` (the `tkinter` module, needed
+only for the GUI, ships with it):
+
+```powershell
+winget install Python.Python.3.12
+git clone https://github.com/M0thMachines/openusbtreeview
+cd openusbtreeview
+
+python openusbtreeview.py --console                     # text report to stdout
+python openusbtreeview.py                               # GUI (Tk)
+python openusbtreeview.py --console --out report.txt --xml report.xml `
+                --html report.html --pdf report.pdf     # all report formats
+python openusbtreeview.py --from-xml report.xml         # read a saved report back
+```
+
+Or just download and unpack the latest release tarball/zip from the
+[releases page](https://github.com/M0thMachines/openusbtreeview/releases/latest)
+and run `python openusbtreeview.py` inside it.
+
+Notes:
+
+* The Windows GUI is Tk-based (GTK3 is Linux-only); every report format,
+  `--from-xml` read-back and the descriptor decoding are identical on both
+  platforms.
+* When the hub IOCTLs respond, the report header shows
+  `Access : full (Windows IOCTLs)` — raw device/configuration/string
+  descriptors are read through the parent hub, no driver needed.
+* ARM64: install the ARM64 Python build; the tool itself is byte-identical
+  pure Python.
+
 ## Usage
 
 ```bash
@@ -54,7 +89,8 @@ openusbtreeview --console --out report.txt --xml report.xml \
 openusbtreeview --from-xml report.xml           # read a saved report back
 ```
 
-(installed path; otherwise `python3 openusbtreeview.py …`)
+(installed path; otherwise `python3 openusbtreeview.py …`, Windows:
+`python openusbtreeview.py …`)
 
 ### Privileges
 
@@ -133,8 +169,9 @@ Run-as-root GUI against a user-owned broadwayd needs
 
 | Path | Purpose |
 |---|---|
-| `openusbtreeview.py` | GUI (GTK3) + console/report entry point |
+| `openusbtreeview.py` | GUI (GTK3 on Linux, Tk on Windows) + console/report entry point |
 | `usbdata.py` | data layer: sysfs scan, libusb-1.0 ctypes binding, descriptor decoding, hub port status, XML/text reports |
+| `winusb.py` | Windows backend: pure-stdlib ctypes SetupAPI + USB hub/descriptor IOCTLs, PnP registry integration |
 | `install.sh` | Debian/Ubuntu installer (deps, launcher, desktop entry, optional udev rule) |
 | `docs/` | screenshots and sample reports |
 | `tools/` | diagnostic probes used during development (QEMU tablet config fetch, root-hub port status) + ARM64 chroot verifier |
