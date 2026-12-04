@@ -929,9 +929,195 @@ def _has_real(n):
 # ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
+class TkApp:
+    """Fallback/native GUI for platforms without GTK3 (Windows x64 + ARM64).
+    Same model, same reports, same safe-remove actions."""
+
+    BG = "#151a21"
+    PANEL = "#1b222c"
+    FG = "#d7dee8"
+    MUTED = "#94a2b3"
+    ACCENT = "#4d9fff"
+
+    def __init__(self):
+        import tkinter as tk
+        from tkinter import ttk, filedialog, messagebox
+        self.tk, self.ttk = tk, ttk
+        self.filedialog, self.messagebox = filedialog, messagebox
+        self.scanner = Scanner()
+        self._unbound = {}
+        self.nodes = {}
+        self.root = tk.Tk()
+        self.root.title("openusbtreeview - USB Device Tree Viewer v" + VERSION)
+        self.root.geometry("1150x730")
+        self.root.configure(bg=self.BG)
+        st = ttk.Style()
+        try:
+            st.theme_use("clam")
+        except tk.TclError:
+            pass
+        st.configure(".", background=self.BG, foreground=self.FG,
+                     fieldbackground=self.PANEL, bordercolor=self.PANEL)
+        st.configure("TFrame", background=self.BG)
+        st.configure("TPanedwindow", background=self.BG)
+        st.configure("Treeview", background=self.PANEL, fieldbackground=self.PANEL,
+                     foreground=self.FG, rowheight=20, borderwidth=0)
+        st.map("Treeview", background=[("selected", self.ACCENT)],
+               foreground=[("selected", "#ffffff")])
+        st.configure("TLabel", background=self.BG, foreground=self.MUTED)
+        mb = tk.Menu(self.root, bg=self.PANEL, fg=self.FG, activebackground=self.ACCENT,
+                     activeforeground="#ffffff", bd=0)
+        fm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
+                     activebackground=self.ACCENT, activeforeground="#ffffff")
+        fm.add_command(label="Refresh", accelerator="F5", command=self.refresh)
+        fm.add_separator()
+        fm.add_command(label="Save TXT report", command=lambda: self._save("txt"))
+        fm.add_command(label="Save XML report", command=lambda: self._save("xml"))
+        fm.add_command(label="Save HTML report", command=lambda: self._save("html"))
+        fm.add_command(label="Save PDF report", command=lambda: self._save("pdf"))
+        fm.add_separator()
+        fm.add_command(label="Exit", command=self.root.destroy)
+        mb.add_cascade(label="File", menu=fm)
+        dm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
+                     activebackground=self.ACCENT, activeforeground="#ffffff")
+        dm.add_command(label="Safely remove (disable)", command=self._unbind)
+        dm.add_command(label="Re-attach driver (enable)", command=self._bind)
+        mb.add_cascade(label="Device", menu=dm)
+        hm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
+                     activebackground=self.ACCENT, activeforeground="#ffffff")
+        hm.add_command(label="About", command=self._about)
+        mb.add_cascade(label="Help", menu=hm)
+        self.root.config(menu=mb)
+        pw = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
+        pw.pack(fill=tk.BOTH, expand=True)
+        lf = ttk.Frame(pw)
+        self.tree = ttk.Treeview(lf, show="tree")
+        ty = ttk.Scrollbar(lf, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ty.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        ty.pack(side=tk.RIGHT, fill=tk.Y)
+        self.det = tk.Text(pw, bg=self.PANEL, fg=self.FG, insertbackground=self.FG,
+                           font=("Consolas", 10), wrap=tk.none, bd=0,
+                           highlightthickness=0)
+        pw.add(lf, weight=1)
+        pw.add(self.det, weight=2)
+        self.status = tk.Label(self.root, text="", bg=self.BG, fg=self.MUTED,
+                               anchor="w", padx=8)
+        self.status.pack(fill=tk.X)
+        self.tree.bind("<<TreeviewSelect>>", self._on_select)
+        self.root.bind("<F5>", lambda e: self.refresh())
+        self.root.bind("<Control-q>", lambda e: self.root.destroy())
+        self.refresh()
+        self.root.mainloop()
+
+    # tree ------------------------------------------------------------------
+    def refresh(self):
+        self.tree.delete(*self.tree.get_children())
+        self.nodes = {}
+        roots, self.stats = self.scanner.scan(prev_keys=None)
+        for n in roots:
+            self._add("", n)
+
+    def _add(self, parent_iid, node):
+        tk = self.tk
+        mark = {"host": "\u25a4", "roothub": "\u25ce", "device": "\u25cf",
+                "intf": "\u25aa"}.get(node.kind, "?")
+        iid = "%s|%s" % (parent_iid, node.key)
+        self.tree.insert(parent_iid, tk.END, iid=iid, text="%s %s" % (mark, node.label()))
+        self.nodes[iid] = node
+        kids = list(node.children) + list(node.ifs) if node.kind == "device" \
+            else list(node.children)
+        for c in kids:
+            if isinstance(c, UsbNode):
+                self._add(iid, c)
+        self.status.config(text="access: %s   %d ms" % (
+            self.stats.get("access", "?"), self.stats.get("ms", 0)))
+
+    def _sel(self):
+        sel = self.tree.selection()
+        if not sel:
+            return None
+        return self.nodes.get(sel[0])
+
+    def _on_select(self, _ev):
+        tk = self.tk
+        n = self._sel()
+        if n is None:
+            return
+        self.det.config(state=tk.NORMAL)
+        self.det.delete("1.0", tk.END)
+        if isinstance(n, UsbNode):
+            self.det.insert(tk.END, n.detail(1))
+        else:                                   # interface dict
+            i = n
+            self.det.insert(tk.END, "Interface %s\n  class %s.%s.%s\n  driver: %s\n"
+                            % (i.get("name"), i.get("class"), i.get("subclass"),
+                               i.get("protocol"), i.get("driver") or "none"))
+        self.det.config(state=tk.DISABLED)
+
+    # actions ---------------------------------------------------------------
+    def _save(self, kind):
+        roots, stats = self.scanner.scan()
+        ext = {"txt": ("txt", "Text report"), "xml": ("xml", "XML report"),
+               "html": ("html", "HTML report"), "pdf": ("pdf", "PDF report")}[kind]
+        path = self.filedialog.asksaveasfilename(
+            title="Save " + ext[1], defaultextension="." + ext[0],
+            initialfile="openusbtreeview-report." + ext[0],
+            filetypes=[(ext[1], "*." + ext[0])])
+        if not path:
+            return
+        try:
+            if kind == "txt":
+                open(path, "w").write(build_report(roots, stats, 1) + "\n")
+            elif kind == "xml":
+                open(path, "w").write(build_report(roots, stats, 1, xml=True) + "\n")
+            elif kind == "html":
+                open(path, "w").write(build_html(roots, stats, 1))
+            else:
+                open(path, "wb").write(
+                    build_pdf(build_report(roots, stats, 1)))
+            self.status.config(text="written: " + path)
+        except Exception as e:
+            self.messagebox.showerror("Save failed", str(e))
+
+    def _unbind(self):
+        n = self._sel()
+        if not isinstance(n, UsbNode) or n.kind != "device":
+            self.messagebox.showinfo("Safely remove", "select a device first")
+            return
+        try:
+            msg, pairs = self.scanner.unbind_node(n)
+            self._unbound[n.key] = pairs
+            self.messagebox.showinfo("Safely remove", msg)
+        except Exception as e:
+            self.messagebox.showerror("Safely remove failed", str(e))
+        self.refresh()
+
+    def _bind(self):
+        n = self._sel()
+        if not isinstance(n, UsbNode) or n.kind != "device":
+            self.messagebox.showinfo("Re-attach", "select a device first")
+            return
+        try:
+            msg = self.scanner.bind_node(n, self._unbound.get(n.key))
+            self._unbound.pop(n.key, None)
+            self.messagebox.showinfo("Re-attach", msg)
+        except Exception as e:
+            self.messagebox.showerror("Re-attach failed", str(e))
+        self.refresh()
+
+    def _about(self):
+        self.messagebox.showinfo(
+            "About openusbtreeview",
+            "openusbtreeview v%s - USB Device Tree Viewer\n"
+            "Linux + Windows (x64, ARM64)\n\n"
+            "Not affiliated with Uwe Sieber; USBTreeView is his separate "
+            "Windows tool." % VERSION)
+
+
 def main():
     ap = argparse.ArgumentParser(
-        prog="openusbtreeview", description="USB Device Tree Viewer for Linux")
+        prog="openusbtreeview", description="USB Device Tree Viewer for Linux and Windows")
     ap.add_argument("--console", action="store_true",
                     help="print report to stdout instead of opening the GUI")
     ap.add_argument("--out", metavar="FILE", help="write report to FILE")
@@ -982,6 +1168,9 @@ def main():
         return 0
 
     if not HAVE_GTK:
+        if sys.platform.startswith("win"):
+            TkApp()
+            return 0
         sys.exit("GTK3 / python3-gi not available - use --console or install gir1.2-gtk-3.0")
     app = App()
     app.show_all()
