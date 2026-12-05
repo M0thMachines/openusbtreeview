@@ -14,7 +14,7 @@ import glob
 import itertools
 import ctypes
 
-VERSION = "1.2.5"
+VERSION = "1.2.6"
 
 # set by the console path when stdout's encoding cannot carry the box-
 # drawing tree (e.g. cp1252 pipe): tree switches to pure ASCII connectors
@@ -1640,11 +1640,13 @@ class Scanner:
                 seen = set()
                 for raw in node.raw_cfgs.values():
                     for t, d in walk_config(raw):
-                        if t == 4 and len(d) >= 9 and d[1] == 0:
-                            num = d[0]
-                            if (num, 0) in seen:
+                        # walk_config hands back the full raw descriptor:
+                        # d[2]=bInterfaceNumber d[3]=bAlternateSetting d[5]=class
+                        if t == 4 and len(d) >= 9 and d[3] == 0:
+                            num = d[2]
+                            if num in seen:
                                 continue
-                            seen.add((num, 0))
+                            seen.add(num)
                             sreg = winusb.enum_info(inst + "&MI_%02d" % num)
                             node.ifs.append({
                                 "name": "%s:%02d.%02d" % (devpath, num, 0),
@@ -1878,19 +1880,83 @@ def _has_real_device(n):
     return False
 
 
+# USBTreeView-style toolbar filter: (label, spec). spec None = show all;
+# ("kind", X) matches node.kind; ("hub",)/("peri",) split kind=="device";
+# a set of numbers matches device/interface class codes.
+CLASS_FILTERS = [
+    ("All devices", None),
+    ("Host controllers", ("kind", "host")),
+    ("Root hubs", ("kind", "roothub")),
+    ("Standard hubs", ("hub",)),
+    ("Peripheral devices", ("peri",)),
+    ("Audio (class 01)", {0x01}),
+    ("Communications / CDC (02/0a/0b)", {0x02, 0x0a, 0x0b}),
+    ("HID devices (03)", {0x03}),
+    ("Physical (05)", {0x05}),
+    ("Printers (07)", {0x07}),
+    ("Mass storage (08)", {0x08}),
+    ("Video / UVC (0e)", {0x0e}),
+    ("Vendor-specific (ff)", {0xff}),
+    ("Wireless controller (e0)", {0xe0}),
+]
+
+
+def is_hubish(n):
+    if getattr(n, "hub", False):
+        return True
+    cls = n.sys.get("bDeviceClass") or n.sys.get("class") or ""
+    try:
+        return int(str(cls), 16) == 0x09
+    except (TypeError, ValueError):
+        d = getattr(n, "desc", None) or {}
+        return d.get("class") == 0x09
+
+
+def node_class_codes(n):
+    out = set()
+    for c in (n.sys.get("bDeviceClass"), n.sys.get("class"),
+              (n.desc or {}).get("class")):
+        try:
+            out.add(int(str(c), 16))
+        except (TypeError, ValueError):
+            pass
+    for i in n.ifs:
+        try:
+            out.add(int(str(i.get("class")), 16))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def node_passes_filter(n, spec):
+    if spec is None:
+        return True
+    if isinstance(spec, tuple):
+        if spec[0] == "kind":
+            return n.kind == spec[1]
+        if n.kind != "device":
+            return False
+        return is_hubish(n) if spec[0] == "hub" else not is_hubish(n)
+    return n.kind == "device" and bool(node_class_codes(n) & spec)
+
+
+def subtree_passes_filter(n, spec, skip_intfs=True):
+    if node_passes_filter(n, spec):
+        return True
+    for c in n.children:
+        if skip_intfs and c.kind == "intf":
+            continue
+        if subtree_passes_filter(c, spec, skip_intfs):
+            return True
+    return False
+
+
 def kind_counts(roots):
     """USBTreeView-style status-bar tallies from the model tree."""
     hosts = rh = hubs = peri = 0
 
     def hubish(n):
-        if getattr(n, "hub", False):
-            return True
-        cls = n.sys.get("bDeviceClass") or n.sys.get("class") or ""
-        try:
-            return int(str(cls), 16) == 0x09
-        except (TypeError, ValueError):
-            d = getattr(n, "desc", None) or {}
-            return d.get("class") == 0x09
+        return is_hubish(n)
 
     def walk(ns):
         nonlocal hosts, rh, hubs, peri

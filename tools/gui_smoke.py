@@ -47,6 +47,29 @@ for want in ("Host Controllers:", "Root Hubs:", "Standard Hubs:",
              "Peripheral Devices:", "Child Devices:"):
     assert want in st, "status bar missing " + want
 
+# filter + search bar (USBTreeView-style, above the tree)
+assert app.tk_filter["values"], "filter combo empty"
+app.tk_filter.current(1)                       # Host controllers
+app._retag()
+dim = sum(1 for i in walk_iids(app) if "dim" in app.tree.item(i, "tags"))
+print("dimmed rows under 'Host controllers':", dim)
+assert dim > 0, "filter did not dim non-matching rows"
+app.tk_filter.current(0)                       # All devices
+app._retag()
+assert not any("dim" in app.tree.item(i, "tags") for i in walk_iids(app)), \
+    "dim tags survived reset to All devices"
+app.search_ent.delete(0, tk.END)
+app.search_ent.insert(0, "usb")
+app._retag()
+hits = [i for i in walk_iids(app) if "hit" in app.tree.item(i, "tags")]
+print("search 'usb' hits:", len(hits))
+assert hits, "search highlighted nothing"
+app._find_next(1)
+assert app.tree.selection(), "search Next did not select a match"
+app.search_ent.delete(0, tk.END)
+app._retag()
+assert not any("hit" in app.tree.item(i, "tags") for i in walk_iids(app))
+
 if sys.platform.startswith("win"):
     import winusb
     fm = app._filemenu

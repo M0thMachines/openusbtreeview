@@ -1,5 +1,22 @@
 # Changelog — openusbtreeview (Windows)
 
+## v1.2.6
+- USBTreeView-style filter + search bar under the menu bar, above the
+  tree (Tk GUI): class filter combo (All / Host controllers / Root hubs /
+  Standard hubs / Peripherals / Audio / CDC / HID / Printer / Mass
+  storage / Video / Vendor / Wireless), substring search with live hit
+  highlighting, Enter/F3/Next cycles matches (auto-expands + scrolls),
+  Ctrl+F focuses, match counter beside the box. Non-matching rows are
+  greyed out, ancestors of matches stay bright — like USBTreeView.
+- GTK GUI: same class filter combo in the toolbar (dimming rows via
+  Pango alpha), selection persisted in the config file.
+- Fix: Windows interface descriptors were never attached to nodes
+  (`walk_config` yields full raw descriptor bytes: bInterfaceNumber is
+  d[2], bAlternateSetting d[3], bInterfaceClass d[5] — old code tested
+  d[1] and used d[0]). Interface rows, interface classes and the
+  interface count in stats/reports were empty on Windows; class filters
+  depend on these. Verified on VM112 (GUI SMOKE OK incl. filter/search).
+
 ## v1.2.5
 - Host Controllers now include installed-but-not-present (stale) PCI USB
   class devnodes, matching USBTreeView, which shows greyed disconnected

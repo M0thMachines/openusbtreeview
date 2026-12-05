@@ -15,7 +15,8 @@ import sys
 import time
 
 from usbdata import (VERSION, Scanner, build_report, build_html, build_pdf,
-                     parse_report_xml, UsbNode)
+                     parse_report_xml, UsbNode, CLASS_FILTERS,
+                     node_passes_filter, subtree_passes_filter)
 
 try:
     import gi
@@ -138,6 +139,7 @@ class App(Gtk.Window if HAVE_GTK else object):
         self.opt_expand = bool(self.cfg.get("expand_all", True))
         self.opt_empty_hubs = bool(self.cfg.get("empty_hubs", True))
         self.opt_highlight = bool(self.cfg.get("highlight", True))
+        self.filt = max(0, min(int(self.cfg.get("filt", 0)), len(CLASS_FILTERS) - 1))
         self.prev_keys = None
         self.prev_nodes = {}
         self.auto_src = None
@@ -302,6 +304,16 @@ class App(Gtk.Window if HAVE_GTK else object):
         ti.add(self.cb_verb)
         tb.insert(ti, -1)
         tb.insert(Gtk.SeparatorToolItem(), -1)
+        # USBTreeView-style class filter, lives right above the tree
+        self.cb_filt = Gtk.ComboBoxText()
+        for t, _spec in CLASS_FILTERS:
+            self.cb_filt.append_text(t)
+        self.cb_filt.set_active(self.filt)
+        self.cb_filt.connect("changed", self._set_filter)
+        ti = Gtk.ToolItem()
+        ti.add(self.cb_filt)
+        tb.insert(ti, -1)
+        tb.insert(Gtk.SeparatorToolItem(), -1)
         fi = Gtk.ToolItem()
         ent = Gtk.SearchEntry()
         ent.set_width_chars(26)
@@ -380,6 +392,12 @@ class App(Gtk.Window if HAVE_GTK else object):
         self.cfg["verbosity"] = self.verbosity
         save_cfg(self.cfg)
         self._on_select(None)
+
+    def _set_filter(self, w):
+        self.filt = w.get_active()
+        self.cfg["filt"] = self.filt
+        save_cfg(self.cfg)
+        self._build_store()
 
     def _set_auto(self, sec):
         if self.auto_src:
@@ -512,6 +530,10 @@ class App(Gtk.Window if HAVE_GTK else object):
             esc = '<span foreground="#5aa2d8">%s</span>' % esc
         if node.kind == "device" and not node.configured() and not node.ghost:
             esc = '<span foreground="#d9b310">%s</span>' % esc
+        spec = CLASS_FILTERS[self.filt][1] if 0 <= self.filt < len(CLASS_FILTERS) else None
+        if spec is not None and not subtree_passes_filter(node, spec):
+            # USBTreeView greys out rows its device filter excludes
+            esc = '<span alpha="38%%">%s</span>' % esc
         return esc
 
     # -- selection / detail ---------------------------------------------------
@@ -969,6 +991,14 @@ class TkApp:
         st.map("Treeview", background=[("selected", self.ACCENT)],
                foreground=[("selected", "#ffffff")])
         st.configure("TLabel", background=self.BG, foreground=self.MUTED)
+        st.configure("TCombobox", background=self.BG, fieldbackground=self.PANEL,
+                     foreground=self.FG, arrowcolor=self.FG, borderwidth=0)
+        st.map("TCombobox", fieldbackground=[("readonly", self.PANEL)],
+               foreground=[("readonly", self.FG)],
+               selectbackground=[("readonly", self.ACCENT)],
+               selectforeground=[("readonly", "#ffffff")])
+        st.configure("ttk::combobox::PopdownTreeview", background=self.PANEL,
+                     foreground=self.FG, fieldbackground=self.PANEL)
         mb = tk.Menu(self.root, bg=self.PANEL, fg=self.FG, activebackground=self.ACCENT,
                      activeforeground="#ffffff", bd=0)
         fm = tk.Menu(mb, tearoff=0, bg=self.PANEL, fg=self.FG,
@@ -1003,6 +1033,29 @@ class TkApp:
         hm.add_command(label="About", command=self._about)
         mb.add_cascade(label="Help", menu=hm)
         self.root.config(menu=mb)
+        # USBTreeView-style row under the menu bar, above the tree:
+        # device class filter + substring search with Next-match cycling
+        bar = ttk.Frame(self.root)
+        bar.pack(fill=tk.X)
+        ttk.Label(bar, text=" USB devices:").pack(side=tk.LEFT, padx=(8, 2))
+        self.tk_filter = ttk.Combobox(
+            bar, width=30, state="readonly",
+            values=[lbl for lbl, _ in CLASS_FILTERS])
+        self.tk_filter.current(0)
+        self.tk_filter.pack(side=tk.LEFT)
+        self.tk_filter.bind("<<ComboboxSelected>>", self._retag)
+        ttk.Label(bar, text="   Search:").pack(side=tk.LEFT, padx=(10, 2))
+        self.search_ent = ttk.Entry(bar, width=34)
+        self.search_ent.pack(side=tk.LEFT)
+        self.search_ent.bind("<KeyRelease>", self._retag)
+        self.search_ent.bind("<Return>", lambda e: self._find_next(1))
+        self.search_ent.bind("<Escape>", lambda e: (self.search_ent.delete(0, tk.END),
+                                                    self._retag(),
+                                                    self.tree.focus()))
+        ttk.Button(bar, text="Next", width=5,
+                   command=lambda: self._find_next(1)).pack(side=tk.LEFT, padx=4)
+        self.match_lbl = ttk.Label(bar, text="")
+        self.match_lbl.pack(side=tk.LEFT)
         pw = ttk.PanedWindow(self.root, orient=tk.HORIZONTAL)
         pw.pack(fill=tk.BOTH, expand=True)
         lf = ttk.Frame(pw)
@@ -1020,10 +1073,16 @@ class TkApp:
                                anchor="w", padx=8)
         self.status.pack(fill=tk.X)
         self.tree.bind("<<TreeviewSelect>>", self._on_select)
+        self.tree.tag_configure("dim", foreground=self.MUTED)
+        self.tree.tag_configure("hit", foreground="#d9b310")
+        self.tree.tag_configure("dimhit", foreground="#8a7a30")
         self.root.bind("<F5>", lambda e: self.refresh())
         self.root.bind("<Control-q>", lambda e: self.root.destroy())
         self.root.bind("<Control-plus>", self._expand_all)
         self.root.bind("<Control-minus>", self._collapse_all)
+        self.root.bind("<Control-f>", lambda e: (self.search_ent.focus(),
+                                                 self.search_ent.select_range(0, tk.END)))
+        self.root.bind("<F3>", lambda e: self._find_next(1))
         self.refresh()
         self.root.mainloop()
 
@@ -1034,6 +1093,7 @@ class TkApp:
         roots, self.stats = self.scanner.scan(prev_keys=None)
         for n in roots:
             self._add("", n)
+        self._retag()
 
     def _walk_iids(self, parent=None):
         for iid in (self.tree.get_children(parent) if parent is not None
@@ -1051,6 +1111,62 @@ class TkApp:
         for iid in self._walk_iids():
             if self.tree.get_children(iid):
                 self.tree.item(iid, open=False)
+
+    # filter + search (USBTreeView toolbar) ---------------------------------
+    def _filter_spec(self):
+        try:
+            i = self.tk_filter.current()
+        except Exception:
+            return None
+        return CLASS_FILTERS[i][1] if 0 <= i < len(CLASS_FILTERS) else None
+
+    def _needle(self):
+        return self.search_ent.get().strip().lower()
+
+    def _retag(self, *_):
+        """Dim rows the class-filter excludes (ancestors of matches stay
+        bright, like USBTreeView's greying-out) and highlight search hits."""
+        spec = self._filter_spec()
+        needle = self._needle()
+        nhits = 0
+        for iid, node in self.nodes.items():
+            if not isinstance(node, UsbNode) or not self.tree.exists(iid):
+                continue
+            tags = []
+            if spec is not None and not subtree_passes_filter(node, spec):
+                tags.append("dim")
+            if needle and needle in node.search_text():
+                tags.append("dimhit" if "dim" in tags else "hit")
+                nhits += 1
+            self.tree.item(iid, tags=tags)
+        if needle:
+            self.match_lbl.config(
+                text=" %d match%s" % (nhits, "" if nhits == 1 else "es"))
+        else:
+            self.match_lbl.config(text="")
+
+    def _find_next(self, step):
+        needle = self._needle()
+        if not needle:
+            self.match_lbl.config(text=" type a search first")
+            return
+        hits = [iid for iid in self._walk_iids()
+                if isinstance(self.nodes.get(iid), UsbNode)
+                and needle in self.nodes[iid].search_text()]
+        if not hits:
+            self.match_lbl.config(text=" no matches")
+            return
+        sel = self.tree.selection()
+        pos = hits.index(sel[0]) if sel and sel[0] in hits else -1
+        k = (pos + step) % len(hits)
+        iid = hits[k]
+        p = self.tree.parent(iid)
+        while p:
+            self.tree.item(p, open=True)
+            p = self.tree.parent(p)
+        self.tree.selection_set(iid)
+        self.tree.see(iid)
+        self.match_lbl.config(text=" %d of %d" % (k + 1, len(hits)))
 
     def _add(self, parent_iid, node):
         tk = self.tk
